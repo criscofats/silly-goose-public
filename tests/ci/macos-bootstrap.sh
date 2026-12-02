@@ -43,8 +43,8 @@ chmod +x "$STUB"/*
 echo "== no podman machine yet; asks for KVM mode first; copied entitlement folder"
 # -y accepts the (stub) Homebrew installs and the podman machine setup.
 # answers: mode kvm (refused) then podman, no org ID, entitlement option 2
-# with the default path, don't run the deploy
-printf 'kvm\npodman\n\n2\n\nn\n' | \
+# with the default path, MCP server [no], don't run the deploy
+printf 'kvm\npodman\n\n2\n\n\nn\n' | \
     sudo -u tester -H env PATH="$STUB:$PATH" UNAME_S=Darwin bash -c "cd $REPO && ./bootstrap.sh --no-login -y" 2>&1 | strip > "$LOGS/macos.log"
 check_grep "detects macOS" "$LOGS/macos.log" '✓ Supported OS: macOS 15\.2'
 check_grep "skips the systemd check" "$LOGS/macos.log" "systemd isn't needed here"

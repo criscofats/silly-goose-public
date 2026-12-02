@@ -8,6 +8,7 @@ These scripts run in GitHub Actions (`.github/workflows/ci.yml`) on every pull r
 | `wsl-sim.sh` | Fedora container | `/etc/wsl.conf` editing; `bootstrap.sh` with simulated WSL 2 and WSL 1 kernels, with and without systemd; the playbook's WSL messages |
 | `macos-bootstrap.sh` | Fedora container | `bootstrap.sh`'s macOS branch with stand-ins for `sw_vers`, `brew` and `podman` |
 | `bash32.sh` | `bash:3.2` container | the bash-version guard that macOS needs (bash 3.2 → Homebrew bash) |
+| `bootstrap-rerun.sh` | Fedora container | `bootstrap.sh` settings and credentials questions: a fresh run asks everything (including the MCP server); re-runs change only `settings.yml` or only `secrets.yml` as chosen, with current settings as defaults and backups of rewritten files |
 | `templates.sh` | lint job, or locally (needs Ansible) | the Containerfile with `goose_mcp_server` off and on; `files/goose-enable-mcp.sh` against goose-redhat's config layout (`fixtures/goose-redhat-config.yaml`) |
 | `goose-verify.sh` | Fedora container | `files/goose-verify.sh` exit codes (verified, not registered, failures) and the MCP server reporting, with stand-ins for `rpm`, `systemctl`, `goose` and goose-redhat's login script |
 | `podman-run-path.sh` | runner VM (as root) or a developer machine (rootless) | the Podman-mode path for hosts without Quadlet (macOS settings): create, no-op re-run, start when stopped, recreate on option or image change, teardown. Uses the public `ubi10/ubi-init` image as a stand-in |
