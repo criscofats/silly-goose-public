@@ -441,8 +441,7 @@ if [[ "$PLATFORM" == macos ]]; then
     machine_arch="$(podman info --format '{{.Host.Arch}}' 2>/dev/null || echo unknown)"
     ok "podman machine architecture: ${machine_arch}"
     if [[ "$machine_arch" == arm64 || "$machine_arch" == aarch64 ]]; then
-        warn "Apple Silicon: the node image is built for aarch64. goose-redhat for aarch64 is not yet"
-        warn "verified; the build stops with a clear message if your entitlement doesn't provide it."
+        ok "Apple Silicon: the node image is built for aarch64 (goose-redhat, goose and goose-proxy are published for it)"
     fi
 fi
 

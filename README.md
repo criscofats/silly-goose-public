@@ -136,14 +136,14 @@ How macOS differs from Linux:
 - **Working folders:** `build_dir` and `rhsm_builder_dir` default to `~/.local/share/goose/…`, because the podman machine only shares your home directory with its VM. For the same reason, a copied entitlement folder (`rhsm_secrets_dir`) must be under your home directory; `bootstrap.sh` suggests `~/.config/goose/rhsm-secrets`.
 - **Volume labels:** bind mounts from the Mac aren't SELinux-relabelled. Named volumes inside the VM still are.
 
-**Apple Silicon:** the node image is built for the VM's architecture, aarch64 on M-series Macs. The RHEL bootc base images are published for aarch64, but whether `goose-redhat` and `goose-proxy` exist for aarch64 hasn't been verified. If your entitlement doesn't provide them, the build stops with a clear message: the account-based builder checks that `goose-redhat` is available for the machine's architecture before building.
+**Apple Silicon:** the node image is built for the VM's architecture, aarch64 on M-series Macs. Everything it needs is published for aarch64 (checked 2026-12-02): the `rhel-bootc` and `bootc-image-builder` images (arm64 manifests), and `goose-redhat`, `goose`, `goose-proxy` and `linux-mcp-server` in `rhel-10-for-aarch64-extensions-rpms`, at the same versions as x86_64. The account-based builder still checks that your entitlement provides `goose-redhat` for the machine's architecture before building.
 
 **How this was tested (no Mac was available):**
 - **The macOS deployment path,** on Linux with rootless Podman and the macOS host settings: creating the container, a re-run changing nothing, starting a stopped container, recreating it when the run options or the image change, `--restart=always`, and teardown, all without `sudo` or `-K`.
-- **The macOS branch of `bootstrap.sh`,** with stand-ins for `sw_vers`, `brew` and `podman`: creating and starting the machine, the Apple Silicon warning, KVM mode refused, the home-directory defaults, no `-K`, and the "Homebrew missing" message.
+- **The macOS branch of `bootstrap.sh`,** with stand-ins for `sw_vers`, `brew` and `podman`: creating and starting the machine, the architecture report, KVM mode refused, the home-directory defaults, no `-K`, and the "Homebrew missing" message.
 - **The bash 3.2 guard,** under a real bash 3.2: the messages, and the `brew install bash` re-run with the arguments preserved.
 
-**Not tested until it runs on a real Mac:** Homebrew's actual packages, `podman machine` file sharing and SELinux behaviour on bind mounts, and `goose-redhat` on aarch64.
+**Not tested until it runs on a real Mac:** Homebrew's actual packages, and how `podman machine` file sharing and SELinux behave with bind mounts. A full aarch64 image build and goose verification also haven't been run yet.
 
 ## Prerequisites
 
