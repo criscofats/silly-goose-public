@@ -332,6 +332,7 @@
         - goose-register.service
         - goose-register.sh
         - goose-verify.sh
+        - goose-enable-mcp.sh
 
     - name: Record current image ID (if any)
       ansible.builtin.command: podman image inspect {{ image_ref }}

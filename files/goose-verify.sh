@@ -30,6 +30,21 @@ systemctl is-active --quiet goose-proxy.socket \
     || fail "goose-proxy.socket is not listening on 127.0.0.1:7080"
 echo "OK: goose config uses rhel_cla / RHEL-command-line-assistant via goose-proxy"
 
+# Optional MCP server for RHEL (goose_mcp_server): enabled in the shipped config?
+mcp_enabled() {
+    sed -n '/^  mcp-server-for-rhel:$/,/^  [A-Za-z0-9_-]*:$/p' "$1" 2>/dev/null | grep -qx '    enabled: true'
+}
+if mcp_enabled /usr/share/goose-redhat/config.yaml; then
+    command -v linux-mcp-server >/dev/null \
+        || fail "the MCP server for RHEL is enabled but linux-mcp-server is not installed"
+    if mcp_enabled "$cfg"; then
+        echo "OK: MCP server for RHEL enabled (linux-mcp-server)"
+    else
+        echo "NOTE: this image enables the MCP server for RHEL, but $cfg predates it;"
+        echo "      delete that file and log in again to pick up Red Hat's config"
+    fi
+fi
+
 # The CLA backend authenticates with the system's RHSM identity.
 if [[ ! -e /etc/pki/consumer/cert.pem ]]; then
     echo "SKIP: system is not registered with Red Hat; the CLA backend needs registration, so the live backend test was skipped"

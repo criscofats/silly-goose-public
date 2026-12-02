@@ -252,6 +252,7 @@ Set variables in `vars/goose.yml` (committed defaults), in your local `settings.
 | `admin_sudo_nopasswd` | `true` | Let `wheel` run sudo without a password (the admin user has no password) |
 | `podman_privileged` | `false` | Run the container with `--privileged` |
 | `goose_verify` | `true` | After deploying, verify goose runs on the command-line assistant backend (`rhel_cla`) |
+| `goose_mcp_server` | `false` | Install and enable the MCP server for RHEL (developer preview) so goose can run read-only diagnostics on the node |
 | `insights_org_id` / `insights_activation_key` | `""` | Enable first-boot registration (set both) |
 
 ## Execution
@@ -356,7 +357,7 @@ goose (~/.config/goose/config.yaml: GOOSE_PROVIDER rhel_cla, GOOSE_MODEL RHEL-co
 * **Registration is required:** the backend authenticates with the system's Red Hat registration (`/etc/pki/consumer/cert.pem`). An unregistered node has a correct config but gets no answers. The deploy's verification reports `SKIP` in that case.
 * **Build-time guard:** the image build fails if `goose-redhat` or `goose-proxy` is missing, if the shipped config stops selecting `rhel_cla` / `RHEL-command-line-assistant`, or if the proxy socket can't be enabled.
 * **Deploy-time check:** `/usr/libexec/goose-verify` runs the login-shell setup, then confirms the config, provider file and proxy socket. If the node is registered, it sends one test prompt and requires the session to start on `rhel_cla RHEL-command-line-assistant`. Exit codes: `0` means verified, `2` means not registered (live test skipped), `1` means failure, which fails the deploy. Run it yourself any time: `/usr/libexec/goose-verify`.
-* **MCP server for RHEL (developer preview):** the shipped config includes a `mcp-server-for-rhel` extension, disabled, pointing at `/usr/bin/linux-mcp-server`. That package isn't installed in this image. Adding it to `extra_packages` and enabling the extension would let goose run diagnostic tools on the node.
+* **MCP server for RHEL (developer preview), optional:** set `goose_mcp_server: true` (in `settings.yml` or with `-e`) to let goose look at the node itself: read-only diagnostics such as logs, services and disk usage. The image then installs `linux-mcp-server` and enables goose-redhat's bundled `mcp-server-for-rhel` extension in the shipped config. The build fails if the package or that config entry is missing, so a layout change can't slip through silently. goose still asks before running any tool (`GOOSE_MODE: approve`), and the server runs in `local-only` mode, which looks at the node it's on. `goose-verify` reports `OK: MCP server for RHEL enabled`. If your `~/.config/goose/config.yaml` was created before you turned this on, goose-redhat won't overwrite it; delete it and log in again to pick up the new config. `linux-mcp-server` is published for both x86_64 and aarch64.
 
 ## Maintenance and Updates
 
