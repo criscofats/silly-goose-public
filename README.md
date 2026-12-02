@@ -1,5 +1,7 @@
 # RHEL 10 Image Mode Server with Goose-RedHat
 
+[![CI](https://github.com/criscofats/silly-goose-public/actions/workflows/ci.yml/badge.svg)](https://github.com/criscofats/silly-goose-public/actions/workflows/ci.yml)
+
 This project contains an Ansible playbook that builds and deploys a Red Hat Enterprise Linux (RHEL) 10 Image Mode (`bootc`) server. The server runs `goose-redhat`, an agentic AI CLI that uses Red Hat Knowledgebase (KB) content to troubleshoot issues across your fleet, and integrates with Red Hat Insights.
 
 ## Features
@@ -404,6 +406,16 @@ These are **left in place** on purpose, so the next deploy is fast and doesn't n
 ansible-playbook teardown-goose-server.yml -K -e teardown_confirm=yes && \
 ansible-playbook deploy-goose-server.yml   -K -e @secrets.yml
 ```
+
+## Testing
+
+Every pull request runs the CI in `.github/workflows/ci.yml`:
+- `ansible-lint`, syntax checks and `shellcheck`;
+- `bootstrap.sh` and the deploy in fresh Fedora, Debian 12/13, Ubuntu 24.04/26.04, openSUSE and Arch containers;
+- simulated WSL 2 and macOS runs, and a real bash 3.2;
+- a host job on GitHub's Ubuntu runner, with real systemd and sudo, plus teardown.
+
+None of it needs Red Hat credentials, so the deploy runs up to the registry login. See [tests/ci/README.md](tests/ci/README.md) for what each script checks and how to run them locally.
 
 ## Troubleshooting
 
