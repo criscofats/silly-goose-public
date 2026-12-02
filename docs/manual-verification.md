@@ -14,10 +14,10 @@ OK: RHEL command-line assistant backend answered
 | # | Check | Status |
 |---|---|---|
 | 1 | KVM mode, full deploy on Fedora | ✅ verified 2026-12-02 (bootc-image-builder disk, virt-install, first-boot registration, goose-verify over SSH) |
-| 2 | KVM mode inside WSL 2 | not yet run |
+| 2 | KVM mode inside WSL 2 | ✅ verified 2026-12-02 (Ubuntu 26.04.1 in WSL 2, nested virtualization) |
 | 3 | Podman mode on a real Debian, openSUSE or Arch host | not yet run (CI covers these up to the registry login) |
 | 4 | macOS, Podman mode | not yet run (no Mac available) |
-| 5 | `goose_mcp_server: true`, image build and a goose session using the MCP tools | 🟡 partly verified 2026-12-02 (KVM, Fedora): the image built with the MCP server, and goose asked for approval to run a tool for a status question. Still to confirm: the tool's answer matches the real system (see step 5) |
+| 5 | `goose_mcp_server: true`, image build and a goose session using the MCP tools | ✅ verified 2026-12-02 (KVM, Fedora): image built, goose asked approval for an MCP tool, and its answer matched `systemctl --failed` |
 | — | Podman mode, full deploy on Fedora | ✅ verified |
 | — | Podman mode, full deploy on Ubuntu 26.04 in WSL 2 | ✅ verified 2026-12-02 |
 | — | Serial-console login with `admin_password_hash` (KVM, Fedora) | ✅ verified 2026-12-02 |
