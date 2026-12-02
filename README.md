@@ -31,7 +31,7 @@ files/goose-register.{sh,service}  # first-boot RHSM + Insights registration
 
 ## Quick start on a fresh host
 
-`bootstrap.sh` prepares a fresh install of any [supported Linux host](#supported-host-platforms) so you can deploy straight away:
+`bootstrap.sh` prepares a fresh install of any [supported host](#supported-host-platforms) (Linux, Windows via WSL 2, or macOS) so you can deploy straight away:
 
 ```bash
 git clone https://github.com/criscofats/silly-goose-public.git && cd silly-goose-public
@@ -66,7 +66,7 @@ Options: `-y` installs missing packages without asking; `--no-secrets` and `--no
 | openSUSE Tumbleweed / Leap 16, SLES | Supported | `zypper`, modular libvirt daemons. Needs the full `ansible` package (`community.general`) |
 | Arch Linux | Supported | `pacman`, modular libvirt daemons. Needs the full `ansible` package; `bootstrap.sh` installs with `pacman -Syu`, which also upgrades the system |
 | Windows 10/11 via WSL 2 | Supported, full deploy verified (Ubuntu 26.04, Podman mode) | Runs inside any supported distro above in WSL 2. See [Windows (WSL 2)](#windows-wsl-2) |
-| macOS | Planned | Work in progress on a feature branch |
+| macOS (Apple Silicon or Intel) | Supported, Podman mode only — **not yet tested on a real Mac** | Runs the node in a `podman machine` VM; no KVM mode. See [macOS](#macos) |
 
 **Podman mode needs Podman 4.4 or newer** (Quadlet). The deploy checks this and stops with a clear message on older releases such as Debian 12 (Podman 4.3); use a newer release or `deployment_mode=kvm` there.
 
@@ -114,6 +114,36 @@ Ansible doesn't run natively on Windows, so on Windows everything runs inside a 
   - missing `/dev/kvm`: the messages appear.
 
 KVM mode on WSL (nested virtualization) hasn't been run on real hardware yet.
+
+### macOS
+
+On a Mac, Podman runs containers inside a small Linux VM, the **podman machine** (Fedora CoreOS), and the `podman` command on the Mac talks to it. So on macOS this project runs in **Podman mode only**: the node is a container in that VM. KVM mode isn't available, because macOS has no KVM; the deploy says so if you ask for it.
+
+1. **Install Homebrew** from https://brew.sh if you don't have it. `bootstrap.sh` never runs the Homebrew installer for you.
+2. **Run `./bootstrap.sh`:**
+   - macOS ships bash 3.2, so the script re-runs itself with Homebrew's bash, offering `brew install bash` first if needed.
+   - It installs `ansible`, `podman` and `python` with Homebrew, as your user (no `sudo`).
+   - It offers to create and start a podman machine (4 CPUs, 8 GB RAM, 60 GB disk) and reports its CPU architecture.
+   - It asks for your settings as on Linux, but only offers Podman mode.
+3. **Deploy without `-K`.** Nothing needs root on the Mac:
+   ```bash
+   ansible-playbook deploy-goose-server.yml -e @secrets.yml --ask-vault-pass
+   ```
+4. **Connect** with `podman exec -it goose-admin-node bash -l`, then run `goose`. After a reboot, start the VM first with `podman machine start`.
+
+How macOS differs from Linux:
+- **Running the container:** there's no Quadlet on the Mac itself, so the node runs with `podman run --restart=always`. The deploy recreates it only when the image or its run options change; the options are tracked with a hash label on the container. Otherwise it just starts the container if it's stopped.
+- **Working folders:** `build_dir` and `rhsm_builder_dir` default to `~/.local/share/goose/…`, because the podman machine only shares your home directory with its VM. For the same reason, a copied entitlement folder (`rhsm_secrets_dir`) must be under your home directory; `bootstrap.sh` suggests `~/.config/goose/rhsm-secrets`.
+- **Volume labels:** bind mounts from the Mac aren't SELinux-relabelled. Named volumes inside the VM still are.
+
+**Apple Silicon:** the node image is built for the VM's architecture, aarch64 on M-series Macs. Everything it needs is published for aarch64 (checked 2026-12-02): the `rhel-bootc` and `bootc-image-builder` images (arm64 manifests), and `goose-redhat`, `goose`, `goose-proxy` and `linux-mcp-server` in `rhel-10-for-aarch64-extensions-rpms`, at the same versions as x86_64. The account-based builder still checks that your entitlement provides `goose-redhat` for the machine's architecture before building.
+
+**How this was tested (no Mac was available):**
+- **The macOS deployment path,** on Linux with rootless Podman and the macOS host settings: creating the container, a re-run changing nothing, starting a stopped container, recreating it when the run options or the image change, `--restart=always`, and teardown, all without `sudo` or `-K`.
+- **The macOS branch of `bootstrap.sh`,** with stand-ins for `sw_vers`, `brew` and `podman`: creating and starting the machine, the architecture report, KVM mode refused, the home-directory defaults, no `-K`, and the "Homebrew missing" message.
+- **The bash 3.2 guard,** under a real bash 3.2: the messages, and the `brew install bash` re-run with the arguments preserved.
+
+**Not tested until it runs on a real Mac:** Homebrew's actual packages, and how `podman machine` file sharing and SELinux behave with bind mounts. A full aarch64 image build and goose verification also haven't been run yet.
 
 ## Prerequisites
 

@@ -23,6 +23,7 @@
       Debian: debian        # Debian, Ubuntu
       Suse: suse            # openSUSE, SLES
       Archlinux: archlinux
+      Darwin: macos         # macOS: Podman mode via podman machine
 
 - name: Stop on an unsupported host platform
   when: host_platform == 'unsupported'
@@ -31,7 +32,8 @@
       This host ({{ ansible_facts['distribution'] | default('unknown') }}
       {{ ansible_facts['distribution_version'] | default('') }}, os_family
       {{ ansible_facts['os_family'] | default('unknown') }}) is not supported yet.
-      Supported: Fedora/RHEL-family, Debian/Ubuntu, openSUSE/SLES and Arch Linux.
+      Supported: Fedora/RHEL-family, Debian/Ubuntu, openSUSE/SLES, Arch Linux (also in
+      WSL 2 on Windows) and macOS.
 
 - name: Stop on WSL 1
   when: host_is_wsl | bool and (host_wsl_version | int) == 1

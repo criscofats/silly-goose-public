@@ -18,7 +18,8 @@ base_image: "registry.redhat.io/rhel10/rhel-bootc:latest"
 builder_image: "registry.redhat.io/rhel10/bootc-image-builder:latest"
 extra_packages: []          # e.g. [tcpdump, sysstat]
 build_no_cache: false       # true = re-run dnf to pick up newer packages
-build_dir: "/opt/goose-image-build"
+# Default: /opt/goose-image-build (Linux); under $HOME on macOS (vars/host/macos.yml).
+build_dir: "{{ host_build_dir | default('/opt/goose-image-build') }}"
 # Registry credentials. Empty = auto-detect: root's own login first, then
 # the invoking user's podman/docker auth files (so a rootless
 # `podman login` is enough).
@@ -39,7 +40,8 @@ rhsm_secrets_dir: ""
 # activation key + org ID (defaults to the insights_* values) or a Red Hat
 # username + password. Set rhsm_secrets_dir OR this, not both.
 rhsm_builder_register: false
-rhsm_builder_dir: "/var/lib/goose-image-builder"   # identity + exported secrets (root-only)
+# identity + exported secrets (root-only); default /var/lib/goose-image-builder, under $HOME on macOS
+rhsm_builder_dir: "{{ host_rhsm_builder_dir | default('/var/lib/goose-image-builder') }}"
 rhsm_builder_name: "goose-image-builder"           # system name shown in your Red Hat account
 rhsm_builder_org_id: "{{ insights_org_id }}"
 rhsm_builder_activation_key: "{{ insights_activation_key }}"
@@ -74,6 +76,10 @@ insights_org_id: ""
 insights_activation_key: ""
 
 # --- Privilege escalation -------------------------------------------------
+# The playbooks escalate with sudo on Linux. On macOS everything runs as your
+# user against the podman machine, so no sudo (and no -K) is needed.
+goose_become: "{{ lookup('ansible.builtin.pipe', 'uname -s') != 'Darwin' }}"
+
 # Ubuntu 25.10+ makes sudo-rs the default sudo. ansible-core before 2.22.1
 # (e.g. 2.20 from Ubuntu 26.04's packages) doesn't recognise sudo-rs's password
 # prompt, so become times out. When sudo is sudo-rs and classic sudo (sudo.ws)
@@ -85,6 +91,10 @@ ansible_become_exe: >-
      ~ ' then echo sudo.ws; else echo sudo; fi') }}
 
 # --- Derived (don't edit) -------------------------------------------------
+# SELinux relabel suffix for bind mounts from the host (not used on macOS).
+bind_relabel: "{{ ':Z' if (host_bind_relabel | default(true) | bool) else '' }}"
+bind_relabel_ro: "{{ ':ro,Z' if (host_bind_relabel | default(true) | bool) else ':ro' }}"
+bind_relabel_ro_shared: "{{ ':ro,z' if (host_bind_relabel | default(true) | bool) else ':ro' }}"
 image_ref: "{{ (image_registry ~ ':' ~ image_tag) if image_registry else ('localhost/' ~ image_name ~ ':' ~ image_tag) }}"
 registration_enabled: "{{ (insights_org_id | length > 0) and (insights_activation_key | length > 0) }}"
 credstore_dir: "{{ build_dir }}/credstore"

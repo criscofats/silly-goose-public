@@ -1,0 +1,28 @@
+---
+# Host settings for macOS (Apple Silicon or Intel). Podman on macOS runs
+# containers inside a Linux VM ("podman machine", Fedora CoreOS); the podman
+# CLI on the Mac talks to it. Only Podman mode is supported: macOS has no KVM.
+#
+# NOT YET TESTED ON REAL macOS HARDWARE - see README "macOS".
+
+# Homebrew packages are installed by bootstrap.sh, not by the playbook.
+host_container_packages: []
+host_kvm_packages: []
+host_libvirt_services: []
+host_package_update_cache: false
+host_package_module: ""
+
+# No Quadlet/systemd on the Mac itself: run the container with
+# `podman run --restart=always` against the podman machine.
+host_container_runtime: podman
+host_requires_systemd: false
+host_supports_kvm: false
+
+# Bind mounts come from the Mac through the machine's file share; don't ask
+# Podman to relabel them (named volumes inside the machine still get :Z).
+host_bind_relabel: false
+
+# podman machine shares the home directory with its VM; /opt and /var/lib are
+# not shared, so keep the working directories under $HOME.
+host_build_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.local/share/goose/image-build"
+host_rhsm_builder_dir: "{{ lookup('ansible.builtin.env', 'HOME') }}/.local/share/goose/image-builder"

@@ -9,7 +9,7 @@
 - name: Tear down RHEL 10 Image Mode Server with Goose-RedHat
   hosts: localhost
   connection: local
-  become: true
+  become: "{{ goose_become }}"
   gather_facts: false
 
   vars_files:
@@ -256,11 +256,11 @@
               - run
               - --rm
               - -v
-              - "{{ rhsm_builder_dir }}/state/consumer:/etc/pki/consumer:Z"
+              - "{{ rhsm_builder_dir }}/state/consumer:/etc/pki/consumer{{ bind_relabel }}"
               - -v
-              - "{{ rhsm_builder_dir }}/state/entitlement:/etc/pki/entitlement:Z"
+              - "{{ rhsm_builder_dir }}/state/entitlement:/etc/pki/entitlement{{ bind_relabel }}"
               - -v
-              - "{{ rhsm_builder_dir }}/state/lib:/var/lib/rhsm:Z"
+              - "{{ rhsm_builder_dir }}/state/lib:/var/lib/rhsm{{ bind_relabel }}"
               - "{{ base_image }}"
               - subscription-manager
               - unregister
@@ -308,16 +308,18 @@
         secrets_args: >-
           {{ (' -e @secrets.yml' if secrets_head.rc in [0, 1] else '')
              ~ (' --ask-vault-pass' if secrets_head.rc == 0 else '') }}
-        deploy_cmd: "cd {{ playbook_dir }} && ansible-playbook deploy-goose-server.yml -K{{ secrets_args }}"
-        teardown_cmd: "cd {{ playbook_dir }} && ansible-playbook teardown-goose-server.yml -K{{ secrets_args }}"
+        become_flag: "{{ ' -K' if (goose_become | bool) else '' }}"
+        sudo_prefix: "{{ 'sudo ' if (goose_become | bool) else '' }}"
+        deploy_cmd: "cd {{ playbook_dir }} && ansible-playbook deploy-goose-server.yml{{ become_flag }}{{ secrets_args }}"
+        teardown_cmd: "cd {{ playbook_dir }} && ansible-playbook teardown-goose-server.yml{{ become_flag }}{{ secrets_args }}"
         builder_line: >-
           KEPT: image-builder identity '{{ rhsm_builder_name }}' in {{ rhsm_builder_dir }}
           (reused by the next deploy; remove with -e teardown_remove_builder=true)
         kept_images: "{{ ', base images' if not (teardown_remove_base_images | bool) else '' }}"
         td_lines:
           - "TEARDOWN COMPLETE for {{ vm_name }}. Check nothing is left:"
-          - "  sudo podman ps -a --filter name={{ vm_name }}; sudo podman volume ls --filter name={{ vm_name }}"
-          - "  sudo virsh list --all | grep {{ vm_name }}"
+          - "  {{ sudo_prefix }}podman ps -a --filter name={{ vm_name }}; {{ sudo_prefix }}podman volume ls --filter name={{ vm_name }}"
+          - "{{ ('  sudo virsh list --all | grep ' ~ vm_name) if (host_supports_kvm | default(true) | bool) else '  (no VMs on this platform)' }}"
           - "KEPT on purpose: packages, libvirt setup, registry login, settings.yml/secrets.yml{{ kept_images }}"
         cli_lines:
           - "STAND UP AGAIN:"
