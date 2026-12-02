@@ -18,25 +18,46 @@ LOGS=/tmp/ci-logs
 REPO=/home/tester/repo
 mkdir -p "$LOGS"
 
+# retry <command...>: package mirrors occasionally fail in CI; try 3 times
+retry() {
+    local n
+    for n in 1 2 3; do
+        "$@" >> "$LOGS/setup.log" 2>&1 && return 0
+        echo "  (attempt $n failed: $*)" >> "$LOGS/setup.log"
+        sleep 10
+    done
+    return 1
+}
+
 # A fresh install: sudo plus an unprivileged admin user, like a real user.
+# A setup failure is an infrastructure problem, not a test result: stop with
+# the package manager's output instead of cascading into test failures.
+setup_ok=1
 case "$FAMILY" in
     debian|ubuntu)
         export DEBIAN_FRONTEND=noninteractive
-        apt-get -qq update >/dev/null && apt-get -qq install -y sudo >/dev/null
+        retry apt-get -q update && retry apt-get -q install -y sudo || setup_ok=0
         GROUP=sudo ;;
     opensuse)
-        zypper -q -n --gpg-auto-import-keys install sudo >/dev/null
+        # the optional openh264 codec repo often fails to refresh in CI; not needed here
+        zypper -n modifyrepo --disable repo-openh264 >/dev/null 2>&1 || true
+        retry zypper -n --gpg-auto-import-keys refresh && retry zypper -n install sudo || setup_ok=0
         groupadd -f wheel
         GROUP=wheel ;;
     arch)
-        pacman -Syu --noconfirm --needed sudo >/dev/null
+        retry pacman -Syu --noconfirm --needed sudo || setup_ok=0
         mkdir -p /etc/sudoers.d
         GROUP=wheel ;;
     fedora)
-        command -v sudo >/dev/null || dnf -y -q install sudo >/dev/null
+        command -v sudo >/dev/null || retry dnf -y install sudo || setup_ok=0
         GROUP=wheel ;;
     *) echo "unknown family $FAMILY"; exit 2 ;;
 esac
+if [ "$setup_ok" -ne 1 ] || ! command -v sudo >/dev/null; then
+    echo "SETUP FAILED: could not install sudo in the $FAMILY container. Package manager output:"
+    tail -n 40 "$LOGS/setup.log" | sed 's/^/  | /'
+    exit 2
+fi
 useradd -m -G "$GROUP" tester
 echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester
 cp -r /src "$REPO"
