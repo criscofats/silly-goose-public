@@ -62,7 +62,7 @@ Options: `-y` installs missing packages without asking; `--no-secrets` and `--no
 | Platform | Status | Notes |
 |---|---|---|
 | Fedora, RHEL, CentOS Stream and other RHEL-family Linux | Supported, fully tested | `dnf`, SELinux, modular libvirt daemons |
-| Debian 13 and newer, Ubuntu 24.04 and newer | Supported | `apt-get`, AppArmor, `libvirtd`. Ubuntu 24.04 ships ansible-core 2.16, which works |
+| Debian 13 and newer, Ubuntu 24.04 and newer | Supported | `apt-get`, AppArmor, `libvirtd`. Ubuntu 24.04 ships ansible-core 2.16, which works. Ubuntu 25.10+ defaults to sudo-rs; the playbooks then escalate with classic `sudo.ws` automatically |
 | openSUSE Tumbleweed / Leap 16, SLES | Supported | `zypper`, modular libvirt daemons. Needs the full `ansible` package (`community.general`) |
 | Arch Linux | Supported | `pacman`, modular libvirt daemons. Needs the full `ansible` package; `bootstrap.sh` installs with `pacman -Syu`, which also upgrades the system |
 | Windows 10/11 via WSL 2 | Supported (tested by simulation) | Runs inside any supported distro above in WSL 2. See [Windows (WSL 2)](#windows-wsl-2) |
@@ -374,6 +374,8 @@ ansible-playbook deploy-goose-server.yml   -K -e @secrets.yml
 ```
 
 ## Troubleshooting
+
+* **`Timed out waiting for become success or become password prompt`, with `[sudo: [sudo via ansible, key=…] password:] Password:` in the error:** your `sudo` is **sudo-rs** (the default on Ubuntu 25.10 and newer), and your ansible-core is older than 2.22.1, so it doesn't recognise sudo-rs's password prompt. When classic sudo (`sudo.ws`) is installed, the playbooks use it automatically and `bootstrap.sh` says so. If it isn't installed, either install it (`sudo apt-get install sudo` on Ubuntu) or use ansible-core 2.22.1 or newer. To force a specific command, pass `-e ansible_become_exe=<command>`.
 
 * **Output shows `$REDACTED$` in place of `podman`, `kvm`, a path or other ordinary text:** something in your vault-encrypted `secrets.yml` matches that text. Either a setting is in the encrypted file (the older single-file layout), or an activation key name is short or generic. Re-run `./bootstrap.sh` and choose to replace the files. It splits the settings into `settings.yml`, keeps the old files as backups, and warns about clashing key names. See [Local settings and credentials](#local-settings-and-credentials).
 
