@@ -1,0 +1,109 @@
+name: CI
+
+# Everything here runs without Red Hat credentials: the deploy is exercised up
+# to the registry login (or the systemd check inside containers). Test scripts
+# live in tests/ci/ and also run locally with Podman (see tests/ci/README.md).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint (ansible-lint, syntax, shellcheck)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ansible-lint (with ansible-core)
+        run: pipx install --include-deps ansible-lint
+      - name: ansible-lint
+        run: ansible-lint
+      - name: Playbook syntax
+        run: ansible-playbook --syntax-check deploy-goose-server.yml teardown-goose-server.yml
+      - name: Shell syntax
+        run: for f in bootstrap.sh files/*.sh tests/ci/*.sh; do bash -n "$f"; done
+      - name: shellcheck
+        run: shellcheck -x bootstrap.sh files/*.sh tests/ci/*.sh
+
+  distro:
+    name: Host platform - ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Fedora
+            image: "registry.fedoraproject.org/fedora:latest"
+            family: fedora
+            extra: ""
+          - name: Debian 13
+            image: "docker.io/library/debian:13"
+            family: debian
+            extra: ""
+          - name: Debian 12 (old Podman)
+            image: "docker.io/library/debian:12"
+            family: debian
+            extra: podman-too-old
+          - name: Ubuntu 24.04
+            image: "docker.io/library/ubuntu:24.04"
+            family: ubuntu
+            extra: ""
+          - name: Ubuntu 26.04 (sudo-rs)
+            image: "docker.io/library/ubuntu:26.04"
+            family: ubuntu
+            extra: ""
+          - name: openSUSE Tumbleweed
+            image: "registry.opensuse.org/opensuse/tumbleweed:latest"
+            family: opensuse
+            extra: ""
+          - name: Arch Linux
+            image: "docker.io/library/archlinux:latest"
+            family: arch
+            extra: ""
+    steps:
+      - uses: actions/checkout@v4
+      - name: bootstrap.sh and deploy in a fresh ${{ matrix.name }} container
+        run: docker run --rm -v "$PWD:/src:ro" "${{ matrix.image }}" bash /src/tests/ci/distro.sh ${{ matrix.family }} ${{ matrix.extra }}
+
+  simulations:
+    name: Simulated - ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows WSL 2
+            image: "registry.fedoraproject.org/fedora:latest"
+            script: wsl-sim.sh
+          - name: macOS bootstrap
+            image: "registry.fedoraproject.org/fedora:latest"
+            script: macos-bootstrap.sh
+          - name: bash 3.2 guard (macOS)
+            image: "docker.io/library/bash:3.2"
+            script: bash32.sh
+    steps:
+      - uses: actions/checkout@v4
+      - name: ${{ matrix.script }}
+        run: docker run --rm -v "$PWD:/src:ro" "${{ matrix.image }}" bash /src/tests/ci/${{ matrix.script }}
+
+  runner-host:
+    name: Ubuntu host with systemd and sudo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: bootstrap.sh, deploy (both modes) and teardown
+        run: bash tests/ci/runner-host.sh
+      - name: Podman-run path (macOS settings) - create, re-run, restart, recreate, teardown
+        run: sudo -E env "PATH=$PATH" bash tests/ci/podman-run-path.sh

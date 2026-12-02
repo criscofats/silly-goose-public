@@ -18,6 +18,7 @@ set -euo pipefail
 # (This block must stay bash-3.2 compatible.)
 if [ "${BASH_VERSINFO[0]:-0}" -lt 4 ]; then
     for b in /opt/homebrew/bin/bash /usr/local/bin/bash; do
+        # shellcheck disable=SC2016  # evaluated by the candidate bash, not this one
         if [ -x "$b" ] && "$b" -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]' 2>/dev/null; then
             exec "$b" "$0" "$@"
         fi
@@ -151,7 +152,9 @@ yq() { local s="${1//\'/\'\'}"; printf "'%s'" "$s"; }
 
 # version_ge A B: true if version A >= B (numeric dotted parts; no sort -V on macOS)
 version_ge() {
-    local IFS=. i a=($1) b=($2)
+    local i a b
+    IFS=. read -r -a a <<< "$1"
+    IFS=. read -r -a b <<< "$2"
     for ((i = 0; i < ${#a[@]} || i < ${#b[@]}; i++)); do
         (( 10#${a[i]:-0} > 10#${b[i]:-0} )) && return 0
         (( 10#${a[i]:-0} < 10#${b[i]:-0} )) && return 1
