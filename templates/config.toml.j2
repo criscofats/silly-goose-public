@@ -5,6 +5,10 @@
 name = "{{ admin_user }}"
 key = "{{ admin_ssh_pubkey | trim }}"
 groups = ["wheel"]
+{% if admin_password_hash %}
+# console login (crypt hash; SSH stays key-only by default)
+password = "{{ admin_password_hash }}"
+{% endif %}
 
 [[customizations.filesystem]]
 mountpoint = "/"

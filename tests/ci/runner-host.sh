@@ -29,7 +29,7 @@ check_grep "stops at the registry login (no credentials in CI)" "$LOGS/podman.lo
 echo "== deploy, KVM mode, with sudo and systemd"
 if [ -e /dev/kvm ]; then
     ansible-playbook deploy-goose-server.yml -e deployment_mode=kvm \
-        -e 'admin_ssh_pubkey=ssh-ed25519 AAAAci ci' 2>&1 | strip > "$LOGS/kvm.log"
+        -e '{"admin_ssh_pubkey": "ssh-ed25519 AAAAci ci"}' 2>&1 | strip > "$LOGS/kvm.log"
     check_no_grep "/dev/kvm check passes" "$LOGS/kvm.log" '/dev/kvm is missing'
     check_cmd "virt-install installed" command -v virt-install
     check_cmd "virsh installed" command -v virsh

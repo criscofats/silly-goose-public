@@ -4,6 +4,8 @@
 #
 # - Containerfile: goose_mcp_server off (default) adds nothing; on adds
 #   linux-mcp-server and the enable step.
+# - config.toml: console password line only with admin_password_hash; the
+#   deploy refuses anything that isn't a crypt hash.
 # - files/goose-enable-mcp.sh against a copy of goose-redhat's real config
 #   layout (tests/ci/fixtures/goose-redhat-config.yaml).
 set -uo pipefail
@@ -41,6 +43,42 @@ check_grep "runs the enable step" "$WORK/Containerfile.on" 'bash /tmp/goose-enab
 check_grep "checks the server binary is installed" "$WORK/Containerfile.on" 'test -x /usr/bin/linux-mcp-server'
 render "$WORK/Containerfile.str" -e goose_mcp_server=false
 check_no_grep "string 'false' from -e keeps it off" "$WORK/Containerfile.str" 'linux-mcp-server'
+
+echo "== config.toml (KVM admin user): console password only when a hash is set"
+render_toml() {   # render_toml <dest> [extra -e ...]
+    local dest="$1"
+    shift
+    cat > "$WORK/toml.yml" <<EOF
+- hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files: [$REPO/vars/goose.yml]
+  tasks:
+    - ansible.builtin.template: {src: $REPO/templates/config.toml.j2, dest: "$dest"}
+EOF
+    ansible-playbook "$WORK/toml.yml" -e '{"admin_ssh_pubkey": "ssh-ed25519 AAAAci ci"}' "$@" >/dev/null 2>&1
+}
+HASH="\$6\$cisalt\$0123456789abcdefABCDEF./"
+render_toml "$WORK/config.default.toml"
+check_grep "default: user gets the SSH key" "$WORK/config.default.toml" '^key = "ssh-ed25519 AAAAci ci"$'
+check_no_grep "default: no password line (SSH key only)" "$WORK/config.default.toml" '^password'
+render_toml "$WORK/config.hash.toml" -e "{\"admin_password_hash\": \"$HASH\"}"
+check_grep "with admin_password_hash: password line holds the hash" "$WORK/config.hash.toml" "^password = \"\\\$6\\\$cisalt\\\$"
+
+echo "== deploy validates admin_password_hash (KVM mode)"
+json_str() { local s="${1//\\/\\\\}"; s="${s//\"/\\\"}"; printf '"%s"' "$s"; }
+validate() {   # validate <log> <hash>  (passed as JSON, so quotes survive)
+    ansible-playbook deploy-goose-server.yml -e ansible_become=false -e deployment_mode=kvm \
+        -e "{\"admin_password_hash\": $(json_str "$2")}" \
+        --start-at-task 'Validate the admin console password hash' 2>&1 | strip > "$1"
+}
+validate "$WORK/v-plain.log" 'MyPlainPassword'
+check_grep "refuses a plain-text password" "$WORK/v-plain.log" 'admin_password_hash must be a crypt hash'
+validate "$WORK/v-quote.log" "\$6\$salt\$ab\"cd"
+check_grep "refuses a hash containing a quote" "$WORK/v-quote.log" 'admin_password_hash must be a crypt hash'
+validate "$WORK/v-ok.log" "$HASH"
+check_no_grep "accepts a SHA-512 crypt hash" "$WORK/v-ok.log" 'admin_password_hash must be a crypt hash'
+check_grep "the validation task ran" "$WORK/v-ok.log" 'TASK \[Validate the admin console password hash\]'
 
 echo "== goose-enable-mcp.sh against goose-redhat's config layout"
 block() { sed -n "/^  $2:\$/,/^  [A-Za-z0-9_-]*:\$/p" "$1"; }

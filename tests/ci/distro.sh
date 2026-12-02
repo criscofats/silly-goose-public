@@ -77,7 +77,7 @@ check_cmd "podman is installed" command -v podman
 PB=(ansible-playbook deploy-goose-server.yml -e ansible_become=false)
 
 echo "== deploy, KVM mode (packages, then the systemd check)"
-"${PB[@]}" -e deployment_mode=kvm -e 'admin_ssh_pubkey=ssh-ed25519 AAAAci ci' 2>&1 | strip > "$LOGS/kvm.log"
+"${PB[@]}" -e deployment_mode=kvm -e '{"admin_ssh_pubkey": "ssh-ed25519 AAAAci ci"}' 2>&1 | strip > "$LOGS/kvm.log"
 check_grep "deploy detects the host platform" "$LOGS/kvm.log" 'TASK \[Load host platform settings .* for (fedora_rhel|debian|suse|archlinux)\]'
 check_cmd "deploy installed virt-install" command -v virt-install
 check_cmd "deploy installed virsh" command -v virsh

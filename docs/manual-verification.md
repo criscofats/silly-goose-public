@@ -13,7 +13,7 @@ OK: RHEL command-line assistant backend answered
 
 | # | Check | Status |
 |---|---|---|
-| 1 | KVM mode, full deploy on Fedora | **not yet run** (biggest gap: no KVM deploy has been run anywhere) |
+| 1 | KVM mode, full deploy on Fedora | ✅ verified 2026-12-02 (bootc-image-builder disk, virt-install, first-boot registration, goose-verify over SSH) |
 | 2 | KVM mode inside WSL 2 | not yet run |
 | 3 | Podman mode on a real Debian, openSUSE or Arch host | not yet run (CI covers these up to the registry login) |
 | 4 | macOS, Podman mode | not yet run (no Mac available) |

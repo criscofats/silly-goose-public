@@ -569,7 +569,7 @@ if [[ $SKIP_SECRETS -eq 0 ]]; then
             ENT="$(ask "Choose 1, 2 or 3" "$def_ent")"
             [[ "$ENT" =~ ^[123]$ ]] && break
         done
-        BUILDER_USER=""; BUILDER_PASS=""; BUILDER_ORG=""; SECRETS_DIR=""
+        BUILDER_USER=""; BUILDER_PASS=""; BUILDER_ORG=""; SECRETS_DIR=""; ADMIN_HASH=""
         case "$ENT" in
             1)
                 if [[ -n "$ACT_KEY" ]]; then
@@ -617,6 +617,27 @@ if [[ $SKIP_SECRETS -eq 0 ]]; then
             else
                 warn "KVM deploys need an SSH public key (admin_ssh_pubkey_file)."
             fi
+
+            # optional console password: the admin user is SSH-key-only otherwise
+            echo "  The VM's 'goose' user logs in with your SSH key. A password is only needed"
+            echo "  for the serial console (sudo virsh console), e.g. when networking is broken."
+            if ask_yn "Set a console password for 'goose'?" n; then
+                if ! command -v openssl >/dev/null 2>&1; then
+                    warn "openssl not found, so no password hash can be made; skipping (SSH still works)."
+                else
+                    while :; do
+                        cp1="$(ask_secret "Console password (hidden)")"
+                        cp2="$(ask_secret "Repeat console password")"
+                        [[ -n "$cp1" && "$cp1" == "$cp2" ]] && break
+                        warn "Passwords were empty or didn't match."
+                    done
+                    # password on stdin, never on a command line; only the hash is kept
+                    ADMIN_HASH="$(printf '%s\n' "$cp1" | openssl passwd -6 -stdin)"
+                    unset cp1 cp2
+                    [[ "$ADMIN_HASH" == "\$6\$"* ]] || die "openssl did not return a SHA-512 crypt hash."
+                    ok "Console password set (stored only as a SHA-512 hash in secrets.yml)"
+                fi
+            fi
         fi
 
         # settings.yml: plain settings, loaded automatically by the playbooks
@@ -637,7 +658,7 @@ if [[ $SKIP_SECRETS -eq 0 ]]; then
         ok "Wrote settings.yml (plain text, ignored by git)"
 
         # secrets.yml: credentials only (if any were entered)
-        if [[ -n "$ORG_ID$ACT_KEY$BUILDER_USER$BUILDER_PASS$BUILDER_ORG" ]]; then
+        if [[ -n "$ORG_ID$ACT_KEY$BUILDER_USER$BUILDER_PASS$BUILDER_ORG$ADMIN_HASH" ]]; then
             tmp="$(mktemp "${SCRIPT_DIR}/.secrets.yml.XXXXXX")"
             chmod 600 "$tmp"
             {
@@ -652,6 +673,9 @@ if [[ $SKIP_SECRETS -eq 0 ]]; then
                     echo "rhsm_builder_username: $(yq "$BUILDER_USER")"
                     echo "rhsm_builder_password: $(yq "$BUILDER_PASS")"
                     echo "rhsm_builder_org_id: $(yq "$BUILDER_ORG")"
+                fi
+                if [[ -n "$ADMIN_HASH" ]]; then
+                    echo "admin_password_hash: $(yq "$ADMIN_HASH")"
                 fi
             } > "$tmp"
             mv -f "$tmp" "$SECRETS_FILE"

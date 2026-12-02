@@ -60,6 +60,12 @@ admin_user: "goose"
 admin_ssh_pubkey_file: "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh/id_ed25519.pub"
 admin_ssh_pubkey: "{{ lookup('ansible.builtin.file', admin_ssh_pubkey_file, errors='ignore') | default('', true) }}"
 admin_sudo_nopasswd: true
+# Optional password for admin_user on the VM's serial console
+# (`sudo virsh console`). SSH key login works without it. Store ONLY a
+# SHA-512 crypt hash, in secrets.yml (bootstrap.sh can create it, or:
+# openssl passwd -6). Applied when the VM disk is (re)built: add
+# -e vm_recreate=true for an existing VM.
+admin_password_hash: ""
 
 # --- Post-deploy verification ---------------------------------------------
 # Run /usr/libexec/goose-verify in the deployed system: checks goose is set to
