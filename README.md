@@ -65,7 +65,8 @@ Options: `-y` installs missing packages without asking; `--no-secrets` and `--no
 | Debian 13 and newer, Ubuntu 24.04 and newer | Supported | `apt-get`, AppArmor, `libvirtd`. Ubuntu 24.04 ships ansible-core 2.16, which works |
 | openSUSE Tumbleweed / Leap 16, SLES | Supported | `zypper`, modular libvirt daemons. Needs the full `ansible` package (`community.general`) |
 | Arch Linux | Supported | `pacman`, modular libvirt daemons. Needs the full `ansible` package; `bootstrap.sh` installs with `pacman -Syu`, which also upgrades the system |
-| Windows (WSL2), macOS | Planned | Work in progress on feature branches |
+| Windows 10/11 via WSL 2 | Supported (tested by simulation) | Runs inside any supported distro above in WSL 2. See [Windows (WSL 2)](#windows-wsl-2) |
+| macOS | Planned | Work in progress on a feature branch |
 
 **Podman mode needs Podman 4.4 or newer** (Quadlet). The deploy checks this and stops with a clear message on older releases such as Debian 12 (Podman 4.3); use a newer release or `deployment_mode=kvm` there.
 
@@ -77,6 +78,40 @@ The playbooks and `bootstrap.sh` detect the host and stop with a clear message o
 2. **`bootstrap.sh`:** add a `case` entry in the host platform section that sets `PLATFORM`, `PKG_MGR`, `PKG_INSTALL` (and `PKG_REFRESH` if the index needs refreshing), `ADMIN_GROUP`, and the `PKG_FOR` map from command to package.
 
 The image build, registration and goose verification are shared by every platform.
+
+### Windows (WSL 2)
+
+Ansible doesn't run natively on Windows, so on Windows everything runs inside a Linux distribution in **WSL 2**. Any distribution from the table above works, and WSL itself only adds a few requirements, which `bootstrap.sh` and the playbook check for you.
+
+1. **Install WSL 2 and a distribution** (PowerShell):
+   ```powershell
+   wsl --install                      # installs WSL 2; reboot if asked
+   wsl --list --online                # pick a supported distribution, e.g.:
+   wsl --install -d Ubuntu-24.04
+   ```
+2. **Prepare it from inside the distribution:**
+   ```bash
+   git clone https://github.com/criscofats/silly-goose-public.git && cd silly-goose-public
+   ./bootstrap.sh
+   ```
+   - It confirms you're on WSL 2. WSL 1 has no Linux kernel of its own, so it's refused, with the `wsl --set-version <distro> 2` command to convert.
+   - If systemd isn't running, it offers to enable it in `/etc/wsl.conf`. It keeps your other settings and backs up the original. Then run `wsl --shutdown` in PowerShell, reopen the distribution and run `./bootstrap.sh` again. Both deployment modes need systemd.
+3. **Optional, KVM mode only:** a VM inside WSL needs nested virtualization (Windows 11 and a supported CPU). Create or edit `%UserProfile%\.wslconfig` on Windows:
+   ```ini
+   [wsl2]
+   nestedVirtualization=true
+   memory=8GB        # the VM uses 4 GB (vm_memory); leave room for WSL itself
+   ```
+   Then run `wsl --shutdown` and reopen. Podman mode needs none of this.
+4. **Deploy and connect from the WSL shell,** with the same commands as on Linux. The end-of-run summary reminds you that the commands belong in WSL, not PowerShell. A KVM VM sits on libvirt's NAT network inside WSL, so `ssh goose@<ip>` works from the WSL shell but not directly from Windows.
+
+**How this was tested:** WSL can't run on the Linux machine used for development, so the WSL logic was tested by simulation in Fedora containers:
+- WSL 2 and WSL 1 kernel strings: WSL 1 is refused;
+- missing systemd: `/etc/wsl.conf` is edited and the original preserved;
+- systemd running as PID 1: the checks pass;
+- missing `/dev/kvm`: the messages appear.
+
+A real Windows run hasn't been done yet.
 
 ## Prerequisites
 

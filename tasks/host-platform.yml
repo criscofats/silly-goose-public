@@ -15,6 +15,8 @@
   ansible.builtin.set_fact:
     host_platform: "{{ host_platforms_by_os_family[ansible_facts['os_family']] | default('unsupported') }}"
     host_is_wsl: "{{ 'microsoft' in (ansible_facts['kernel'] | default('') | lower) }}"
+    # WSL 2 kernels look like 5.15.x-microsoft-standard-WSL2; WSL 1 like 4.4.0-19041-Microsoft.
+    host_wsl_version: "{{ 2 if 'wsl2' in (ansible_facts['kernel'] | default('') | lower) else 1 }}"
   vars:
     host_platforms_by_os_family:
       RedHat: fedora_rhel
@@ -30,6 +32,14 @@
       {{ ansible_facts['distribution_version'] | default('') }}, os_family
       {{ ansible_facts['os_family'] | default('unknown') }}) is not supported yet.
       Supported: Fedora/RHEL-family, Debian/Ubuntu, openSUSE/SLES and Arch Linux.
+
+- name: Stop on WSL 1
+  when: host_is_wsl | bool and (host_wsl_version | int) == 1
+  ansible.builtin.fail:
+    msg: >-
+      This is WSL 1, which has no Linux kernel of its own, so containers and
+      systemd can't run. Convert the distribution to WSL 2 from PowerShell:
+      wsl --set-version <distro> 2   (list distros with: wsl --list --verbose)
 
 - name: Load host platform settings (vars/host/<platform>.yml) for {{ host_platform }}
   ansible.builtin.include_vars:

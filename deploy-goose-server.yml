@@ -80,6 +80,36 @@
           (Quadlet). Use a newer distribution release (e.g. Debian 13, Ubuntu 24.04) or
           deployment_mode=kvm.
 
+    - name: Require systemd (the Quadlet unit and the libvirt daemons run under it)
+      ansible.builtin.assert:
+        that: ansible_facts['service_mgr'] | default('') == 'systemd'
+        fail_msg: >-
+          {{ ('systemd is not running in this WSL distribution. Enable it: run ./bootstrap.sh '
+               ~ '(it offers to), or add "[boot]" and "systemd=true" to /etc/wsl.conf, then run '
+               ~ '"wsl --shutdown" in PowerShell, reopen the distribution and re-run.')
+             if host_is_wsl | bool else
+             ('This host is not running systemd (service manager: '
+               ~ (ansible_facts['service_mgr'] | default('unknown')) ~ '). Both deployment modes need it.') }}
+
+    - name: Check for /dev/kvm (KVM mode)
+      when: deployment_mode == 'kvm'
+      ansible.builtin.stat:
+        path: /dev/kvm
+      register: dev_kvm
+
+    - name: Require /dev/kvm for KVM mode
+      when: deployment_mode == 'kvm'
+      ansible.builtin.assert:
+        that: dev_kvm.stat.exists
+        fail_msg: >-
+          {{ ('/dev/kvm is missing in WSL, so KVM mode needs nested virtualization (Windows 11 '
+               ~ 'and a supported CPU). In the .wslconfig file in your Windows user folder (%UserProfile%) set "[wsl2]" and '
+               ~ '"nestedVirtualization=true", run "wsl --shutdown", reopen and re-run - or use '
+               ~ 'deployment_mode=podman.')
+             if host_is_wsl | bool else
+             ('/dev/kvm is missing: enable hardware virtualization (VT-x/AMD-V) in the firmware, '
+               ~ 'or use deployment_mode=podman.') }}
+
     - name: Check registry.redhat.io credentials (root login, then user auth files)
       ansible.builtin.command:
         argv: "{{ ['podman', 'login', '--get-login'] + (['--authfile', item] if item else []) + ['registry.redhat.io'] }}"
@@ -556,7 +586,7 @@
 
     - name: Next steps - connect, stand up, tear down
       ansible.builtin.debug:
-        msg: "{{ (podman_lines if deployment_mode == 'podman' else kvm_lines) + cli_lines }}"
+        msg: "{{ wsl_lines + (podman_lines if deployment_mode == 'podman' else kvm_lines) + cli_lines }}"
       vars:
         secrets_args: >-
           {{ (' -e @secrets.yml' if secrets_head.rc in [0, 1] else '')
@@ -572,6 +602,11 @@
           {{ '  sudo bootc upgrade --apply                     # inside the VM: update to the newest pushed image'
              if image_registry
              else '  update: re-run the deploy with -e vm_recreate=true (rebuilds the VM; /var is lost)' }}
+        wsl_lines: >-
+          {{ ['WSL: run every command below in the shell of this WSL distribution, not in PowerShell.']
+             + (['WSL: the VM is reachable from inside WSL only (libvirt NAT network).']
+                if deployment_mode == 'kvm' else [])
+             if host_is_wsl | default(false) | bool else [] }}
         podman_lines:
           - "CONNECT (Podman container {{ vm_name }}):"
           - "  sudo podman exec -it {{ vm_name }} bash -l    # use a login shell - it sets up goose's config"
