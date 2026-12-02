@@ -17,9 +17,10 @@ OK: RHEL command-line assistant backend answered
 | 2 | KVM mode inside WSL 2 | not yet run |
 | 3 | Podman mode on a real Debian, openSUSE or Arch host | not yet run (CI covers these up to the registry login) |
 | 4 | macOS, Podman mode | not yet run (no Mac available) |
-| 5 | `goose_mcp_server: true`, image build and a goose session using the MCP tools | not yet run |
+| 5 | `goose_mcp_server: true`, image build and a goose session using the MCP tools | 🟡 partly verified 2026-12-02 (KVM, Fedora): the image built with the MCP server, and goose asked for approval to run a tool for a status question. Still to confirm: the tool's answer matches the real system (see step 5) |
 | — | Podman mode, full deploy on Fedora | ✅ verified |
 | — | Podman mode, full deploy on Ubuntu 26.04 in WSL 2 | ✅ verified 2026-12-02 |
+| — | Serial-console login with `admin_password_hash` (KVM, Fedora) | ✅ verified 2026-12-02 |
 
 ---
 
@@ -99,7 +100,11 @@ ansible-playbook deploy-goose-server.yml -K -e @secrets.yml --ask-vault-pass -e 
 
 **Expect:**
 - `goose-verify` additionally prints `OK: MCP server for RHEL enabled (linux-mcp-server)`.
-- Then, in the node (`sudo podman exec -it goose-admin-node bash -l`, then `goose`), ask *"Which services failed to start?"*. goose should propose an MCP tool call and **ask for approval** before running it.
+- Then, in the node (`sudo podman exec -it goose-admin-node bash -l` in Podman mode, or `ssh goose@<ip>` in KVM mode), run `goose` and ask *"Which services failed to start?"*. goose should propose a tool call and **ask for approval** before running it.
+
+**Confirm it's the MCP server, and that the answer is real:**
+1. The approval prompt names the tool, and tools from this server are labelled with the extension name `mcp-server-for-rhel`. That label means goose is using the RHEL MCP server rather than one of its built-in extensions.
+2. Approve the call. Then exit goose and check its answer against the system: `systemctl --failed` for failed services, `df -h` for *"How much free disk space is there?"*, or `journalctl -p err -b` for *"Show recent errors in the journal"*. The answers should agree. That shows goose read the real node, not a generic answer.
 
 If `goose-verify` prints the NOTE about an older `~/.config/goose/config.yaml`, delete that file and log in again.
 
