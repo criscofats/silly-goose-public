@@ -63,7 +63,7 @@ Options: `-y` installs missing packages without asking; `--no-secrets` and `--no
 
 | Platform | Status | Notes |
 |---|---|---|
-| Fedora, RHEL, CentOS Stream and other RHEL-family Linux | Supported; Podman mode fully verified, KVM mode not yet run end to end | `dnf`, SELinux, modular libvirt daemons |
+| Fedora, RHEL, CentOS Stream and other RHEL-family Linux | Supported; Podman and KVM modes fully verified | `dnf`, SELinux, modular libvirt daemons |
 | Debian 13 and newer, Ubuntu 24.04 and newer | Supported | `apt-get`, AppArmor, `libvirtd`. Ubuntu 24.04 ships ansible-core 2.16, which works. Ubuntu 25.10+ defaults to sudo-rs; the playbooks then escalate with classic `sudo.ws` automatically |
 | openSUSE Tumbleweed / Leap 16, SLES | Supported | `zypper`, modular libvirt daemons. Needs the full `ansible` package (`community.general`) |
 | Arch Linux | Supported | `pacman`, modular libvirt daemons. Needs the full `ansible` package; `bootstrap.sh` installs with `pacman -Syu`, which also upgrades the system |
@@ -72,7 +72,7 @@ Options: `-y` installs missing packages without asking; `--no-secrets` and `--no
 
 **Podman mode needs Podman 4.4 or newer** (Quadlet). The deploy checks this and stops with a clear message on older releases such as Debian 12 (Podman 4.3); use a newer release or `deployment_mode=kvm` there.
 
-**What has been tested on the newer platforms:** in fresh containers of Debian 13, Ubuntu 24.04, openSUSE Tumbleweed and Arch, `bootstrap.sh` installed the dependencies, and the deploy detected the platform, installed Podman and every KVM package by its real name, and passed the Podman version check. Debian 12 was refused as intended, and teardown completed. A full deploy (image build, container start, registration and goose verification) has been run on Fedora and on Ubuntu 26.04 in WSL 2, both in **Podman mode**. **KVM mode hasn't been run end to end on any platform yet**, and neither has a full deploy on Debian, openSUSE or Arch. They're expected to work, since those steps happen inside containers and the RHEL image. [docs/manual-verification.md](docs/manual-verification.md) lists the exact checks that would close these gaps.
+**What has been tested on the newer platforms:** in fresh containers of Debian 13, Ubuntu 24.04, openSUSE Tumbleweed and Arch, `bootstrap.sh` installed the dependencies, and the deploy detected the platform, installed Podman and every KVM package by its real name, and passed the Podman version check. Debian 12 was refused as intended, and teardown completed. A full deploy (image build, start, registration and goose verification) has been run on Fedora in **both Podman and KVM mode**, and on Ubuntu 26.04 in WSL 2 in Podman mode. Not yet run end to end: KVM mode inside WSL 2 or on other distributions, and a full deploy on Debian, openSUSE or Arch. They're expected to work, since those steps happen inside containers and the RHEL image. [docs/manual-verification.md](docs/manual-verification.md) lists the exact checks that would close these gaps.
 
 The playbooks and `bootstrap.sh` detect the host and stop with a clear message on anything else. Everything host-specific sits in one place, so adding a platform is mostly additive:
 
@@ -250,6 +250,7 @@ Set variables in `vars/goose.yml` (committed defaults), in your local `settings.
 | `admin_user` | `goose` | KVM admin user (member of `wheel`, SSH key login only) |
 | `admin_ssh_pubkey_file` | `~/.ssh/id_ed25519.pub` | Public key for `admin_user` |
 | `admin_sudo_nopasswd` | `true` | Let `wheel` run sudo without a password (the admin user has no password) |
+| `admin_password_hash` | `""` | Optional SHA-512 crypt hash for `admin_user`, for serial-console login only. Keep it in `secrets.yml`. Applied when the VM disk is rebuilt |
 | `podman_privileged` | `false` | Run the container with `--privileged` |
 | `goose_verify` | `true` | After deploying, verify goose runs on the command-line assistant backend (`rhel_cla`) |
 | `goose_mcp_server` | `false` | Install and enable the MCP server for RHEL (developer preview) so goose can run read-only diagnostics on the node |
@@ -307,7 +308,8 @@ The same rule covers the credentials themselves: a value is redacted wherever it
 
 ### Access the instance
 
-* **KVM:** use the `ssh goose@<ip>` command printed at the end of the run, or `sudo virsh console goose-admin-node`.
+* **KVM:** use the `ssh goose@<ip>` command printed at the end of the run. The `goose` user logs in with your SSH key only and has **no password**, and `sudo` inside the VM needs none.
+  * **Serial console** (`sudo virsh console goose-admin-node`, useful when the VM's network or SSH is broken) needs a password, so set one with `admin_password_hash`. `./bootstrap.sh` offers this in KVM mode: it asks for the password twice and stores only a SHA-512 hash in `secrets.yml`. By hand: `openssl passwd -6`, then add `admin_password_hash: '<hash>'` to `secrets.yml`. The deploy refuses anything that isn't a crypt hash. The password is set when the VM disk is built, so for an existing VM re-run with `-e vm_recreate=true`, which rebuilds it.
 * **Podman:**
   ```bash
   sudo podman exec -it goose-admin-node bash -l

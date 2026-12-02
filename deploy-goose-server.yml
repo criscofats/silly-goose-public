@@ -31,6 +31,15 @@
           deployment_mode must be 'kvm' or 'podman', and insights_org_id /
           insights_activation_key must be set together (or both left empty).
 
+    - name: Validate the admin console password hash
+      when: deployment_mode == 'kvm' and admin_password_hash | length > 0
+      ansible.builtin.assert:
+        that: admin_password_hash is match('^\\$(6|5|y)\\$[^"\\s]+$')
+        fail_msg: >-
+          admin_password_hash must be a crypt hash such as $6$..., never a plain
+          password. Generate one with: openssl passwd -6   (or let ./bootstrap.sh do it)
+        quiet: true
+
     - name: Stop if KVM mode isn't available on this host platform
       when: deployment_mode == 'kvm' and not (host_supports_kvm | default(true) | bool)
       ansible.builtin.fail:
@@ -668,6 +677,10 @@
         ssh_line: >-
           {{ ('  ssh ' ~ admin_user ~ '@' ~ vm_ip) if vm_ip
              else ('  sudo virsh domifaddr ' ~ vm_name ~ '    # find the IP, then: ssh ' ~ admin_user ~ '@<ip>') }}
+        console_line: >-
+          {{ ('  sudo virsh console ' ~ vm_name ~ '    # serial console: log in as ' ~ admin_user ~ ' with your console password; Ctrl+] to exit')
+             if admin_password_hash | default('') | length > 0 else
+             ('  sudo virsh console ' ~ vm_name ~ '    # serial console: no password set (SSH key only); set admin_password_hash to use it') }}
         update_line: >-
           {{ '  sudo bootc upgrade --apply                     # inside the VM: update to the newest pushed image'
              if image_registry
@@ -697,7 +710,7 @@
         kvm_lines:
           - "CONNECT (KVM VM {{ vm_name }}):"
           - "{{ ssh_line }}"
-          - "  sudo virsh console {{ vm_name }}                # serial console; Ctrl+] to exit"
+          - "{{ console_line }}"
           - "  goose                                          # once logged in: start a session (provider rhel_cla)"
           - "CHECK / MANAGE:"
           - "  /usr/libexec/goose-verify                      # inside the VM: re-check the goose backend"
