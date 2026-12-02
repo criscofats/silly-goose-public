@@ -33,6 +33,8 @@ jobs:
         run: for f in bootstrap.sh files/*.sh tests/ci/*.sh; do bash -n "$f"; done
       - name: shellcheck
         run: shellcheck -x bootstrap.sh files/*.sh tests/ci/*.sh
+      - name: Templates and build helpers (Containerfile options, goose-enable-mcp.sh)
+        run: bash tests/ci/templates.sh
 
   distro:
     name: Host platform - ${{ matrix.name }}
@@ -92,6 +94,9 @@ jobs:
           - name: bash 3.2 guard (macOS)
             image: "docker.io/library/bash:3.2"
             script: bash32.sh
+          - name: goose-verify (exit codes, MCP reporting)
+            image: "registry.fedoraproject.org/fedora:latest"
+            script: goose-verify.sh
     steps:
       - uses: actions/checkout@v4
       - name: ${{ matrix.script }}

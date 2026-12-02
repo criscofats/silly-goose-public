@@ -8,7 +8,8 @@ FROM {{ base_image }}
 # extensions repo per-transaction instead.
 RUN dnf install -y --enablerepo="rhel-10-for-$(arch)-extensions-rpms" \
         goose-redhat \
-        insights-client{% for pkg in extra_packages %} \
+        insights-client{% if goose_mcp_server | bool %} \
+        linux-mcp-server{% endif %}{% for pkg in extra_packages %} \
         {{ pkg }}{% endfor %} && \
     dnf clean all
 
@@ -22,6 +23,16 @@ RUN rpm -q goose-redhat goose-proxy && \
     systemctl enable goose-proxy.socket && \
     systemctl is-enabled goose-proxy.socket
 
+{% if goose_mcp_server | bool %}
+# MCP server for RHEL (developer preview, goose_mcp_server): enable goose-redhat's
+# bundled mcp-server-for-rhel extension in the shipped config. goose still asks
+# before running any tool.
+COPY goose-enable-mcp.sh /tmp/goose-enable-mcp.sh
+RUN test -x /usr/bin/linux-mcp-server && \
+    bash /tmp/goose-enable-mcp.sh /usr/share/goose-redhat/config.yaml && \
+    rm -f /tmp/goose-enable-mcp.sh
+
+{% endif %}
 # First-boot Red Hat / Insights registration. No-op unless credentials are
 # supplied at runtime (SMBIOS for KVM, /run/credstore for Podman) - nothing
 # secret is baked into the image.

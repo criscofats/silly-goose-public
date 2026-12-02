@@ -67,6 +67,13 @@ admin_sudo_nopasswd: true
 # one test prompt to the RHEL command-line assistant backend.
 goose_verify: true
 
+# --- MCP server for RHEL (developer preview) ------------------------------
+# Install linux-mcp-server and enable goose-redhat's bundled
+# "mcp-server-for-rhel" extension, so goose can run read-only diagnostics on
+# the node itself (logs, services, disk...). goose still asks before running
+# any tool (GOOSE_MODE: approve). Off by default.
+goose_mcp_server: false
+
 # --- Podman settings ------------------------------------------------------
 podman_privileged: false
 
