@@ -14,6 +14,34 @@
 # qemu-kvm) when deployment_mode is kvm, so they are not installed here.
 set -euo pipefail
 
+# --- bash 4+ needed. macOS ships bash 3.2, so re-run with Homebrew's bash.
+# (This block must stay bash-3.2 compatible.)
+if [ "${BASH_VERSINFO[0]:-0}" -lt 4 ]; then
+    for b in /opt/homebrew/bin/bash /usr/local/bin/bash; do
+        if [ -x "$b" ] && "$b" -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]' 2>/dev/null; then
+            exec "$b" "$0" "$@"
+        fi
+    done
+    echo "bootstrap.sh needs bash 4 or newer; this is bash ${BASH_VERSION}."
+    if [ "${UNAME_S:-$(uname -s)}" = Darwin ]; then
+        if command -v brew >/dev/null 2>&1; then
+            yes_flag=0
+            for a in "$@"; do case "$a" in -y|--yes) yes_flag=1 ;; esac; done
+            ans=y
+            if [ "$yes_flag" -eq 0 ]; then
+                printf '  Install a current bash with Homebrew (brew install bash)? [Y/n] '
+                read -r ans || ans=""
+            fi
+            case "${ans:-y}" in
+                [Nn]*) exit 1 ;;
+                *) brew install bash && exec "$(brew --prefix)/bin/bash" "$0" "$@" ;;
+            esac
+        fi
+        echo "  Install Homebrew from https://brew.sh, then run: brew install bash"
+    fi
+    exit 1
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SECRETS_FILE="${SCRIPT_DIR}/secrets.yml"
 SETTINGS_FILE="${SCRIPT_DIR}/settings.yml"
@@ -121,7 +149,18 @@ ask_masked() {
 # YAML single-quoted scalar ('' escapes a quote). Inputs are single-line.
 yq() { local s="${1//\'/\'\'}"; printf "'%s'" "$s"; }
 
-version_ge() { [[ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" == "$2" ]]; }
+# version_ge A B: true if version A >= B (numeric dotted parts; no sort -V on macOS)
+version_ge() {
+    local IFS=. i a=($1) b=($2)
+    for ((i = 0; i < ${#a[@]} || i < ${#b[@]}; i++)); do
+        (( 10#${a[i]:-0} > 10#${b[i]:-0} )) && return 0
+        (( 10#${a[i]:-0} < 10#${b[i]:-0} )) && return 1
+    done
+    return 0
+}
+
+# portable ISO-8601 timestamp (BSD date has no -I)
+iso_now() { date +%Y-%m-%dT%H:%M:%S%z; }
 
 # ------------------------------------------------------------ preflight
 step "Checking this host"
@@ -146,14 +185,30 @@ PKG_MGR=""
 PKG_INSTALL=()
 PKG_REFRESH=()
 ADMIN_GROUP="wheel"
+PKG_AS_USER=0       # 1 = install packages as the current user (Homebrew refuses sudo)
 declare -A PKG_FOR=()
-OS_ID="unknown"; OS_LIKE=""; OS_NAME="$(uname -s)"
+UNAME_S="${UNAME_S:-$(uname -s)}"   # test-only override
+OS_ID="unknown"; OS_LIKE=""; OS_NAME="$UNAME_S"
 if [[ -r /etc/os-release ]]; then
     # shellcheck source=/dev/null
     . /etc/os-release
     OS_ID="${ID:-unknown}"; OS_LIKE="${ID_LIKE:-}"; OS_NAME="${PRETTY_NAME:-$OS_ID}"
 fi
+if [[ "$UNAME_S" == Darwin ]]; then
+    OS_ID="macos"
+    OS_NAME="macOS $(sw_vers -productVersion 2>/dev/null || echo)"
+fi
 case " $OS_ID $OS_LIKE " in
+    *" macos "*)
+        # Podman mode only: containers run in a podman machine VM. KVM mode isn't available.
+        PLATFORM="macos"
+        PKG_MGR="brew"
+        PKG_INSTALL=(brew install)
+        PKG_AS_USER=1
+        ADMIN_GROUP="admin"
+        PKG_FOR=([python3]=python [ansible-playbook]=ansible [podman]=podman
+                 [ssh]=openssh [ssh-keygen]=openssh)
+        ;;
     *" fedora "*|*" rhel "*|*" centos "*)
         PLATFORM="fedora_rhel"
         PKG_MGR="dnf"
@@ -189,8 +244,12 @@ case " $OS_ID $OS_LIKE " in
         ;;
 esac
 [[ "$PLATFORM" != unsupported ]] \
-    || die "Unsupported OS '${OS_NAME}'. Supported: Fedora/RHEL-family, Debian/Ubuntu, openSUSE/SLES and Arch Linux."
+    || die "Unsupported OS '${OS_NAME}'. Supported: Fedora/RHEL-family, Debian/Ubuntu, openSUSE/SLES, Arch Linux (also in WSL 2) and macOS."
 ok "Supported OS: ${OS_NAME}"
+if [[ "$PLATFORM" == macos ]]; then
+    command -v brew >/dev/null 2>&1 || die "Homebrew not found. Install it from https://brew.sh, then re-run ./bootstrap.sh."
+    SUDO=""   # nothing here needs root on macOS
+fi
 command -v "$PKG_MGR" >/dev/null 2>&1 || die "${PKG_MGR} not found."
 IS_RHEL=0
 [[ "$OS_ID" == "rhel" ]] && IS_RHEL=1
@@ -246,7 +305,9 @@ wsl_conf_with_systemd() {
     if [[ $seen_boot -eq 0 ]]; then printf '[boot]\nsystemd=true\n'; fi
 }
 
-if [[ -d "$SYSTEMD_DIR" ]]; then
+if [[ "$PLATFORM" == macos ]]; then
+    ok "macOS: containers run in a podman machine VM, so systemd isn't needed here"
+elif [[ -d "$SYSTEMD_DIR" ]]; then
     ok "systemd is running"
 elif [[ $IS_WSL -eq 1 ]]; then
     warn "systemd is not running in this WSL distribution; the playbooks need it."
@@ -323,11 +384,13 @@ if [[ ${#MISSING[@]} -gt 0 ]]; then
     echo
     echo "  Missing: ${MISSING[*]}"
     [[ "$PLATFORM" == archlinux ]] && echo "  (On Arch this syncs the package databases and upgrades the system, as Arch requires.)"
-    if [[ $ASSUME_YES -eq 1 ]] || ask_yn "Install them now with '${SUDO:+sudo }${PKG_INSTALL[*]} ${MISSING[*]}'?" y; then
-        if [[ ${#PKG_REFRESH[@]} -gt 0 ]] && ! $SUDO "${PKG_REFRESH[@]}"; then
+    inst_prefix="${SUDO:+sudo }"; [[ $PKG_AS_USER -eq 1 ]] && inst_prefix=""
+    if [[ $ASSUME_YES -eq 1 ]] || ask_yn "Install them now with '${inst_prefix}${PKG_INSTALL[*]} ${MISSING[*]}'?" y; then
+        PKG_SUDO="$SUDO"; [[ $PKG_AS_USER -eq 1 ]] && PKG_SUDO=""
+        if [[ ${#PKG_REFRESH[@]} -gt 0 ]] && ! $PKG_SUDO "${PKG_REFRESH[@]}"; then
             die "'${PKG_REFRESH[*]}' failed; check your network and package sources, then re-run."
         fi
-        if ! $SUDO "${PKG_INSTALL[@]}" "${MISSING[@]}"; then
+        if ! $PKG_SUDO "${PKG_INSTALL[@]}" "${MISSING[@]}"; then
             if [[ $IS_RHEL -eq 1 ]]; then
                 die "${PKG_MGR} failed. On RHEL these packages come from BaseOS/AppStream: make sure the host is registered (sudo subscription-manager register) and try again."
             fi
@@ -341,7 +404,9 @@ else
     ok "All dependencies present"
 fi
 
-if [[ -e /dev/kvm ]]; then
+if [[ "$PLATFORM" == macos ]]; then
+    ok "KVM mode isn't available on macOS; Podman mode runs the node in a podman machine VM"
+elif [[ -e /dev/kvm ]]; then
     ok "/dev/kvm present (KVM mode available)"
 else
     warn "/dev/kvm not found: KVM mode won't work on this host (Podman mode will)"
@@ -349,6 +414,35 @@ else
         echo "    For KVM mode in WSL, enable nested virtualization (Windows 11, supported CPU):"
         echo "    in %UserProfile%\\.wslconfig on Windows add  [wsl2]  and  nestedVirtualization=true,"
         echo "    then run 'wsl --shutdown' in PowerShell and reopen this distribution."
+    fi
+fi
+
+# --------------------------------------------------------- podman machine (macOS)
+if [[ "$PLATFORM" == macos ]]; then
+    step "Checking the podman machine"
+    if podman info >/dev/null 2>&1; then
+        ok "podman machine is running"
+    else
+        if ! podman machine inspect >/dev/null 2>&1; then
+            warn "No podman machine yet. Podman on macOS runs containers in a small Linux VM."
+            if [[ $ASSUME_YES -eq 1 ]] || ask_yn "Create one now (4 CPUs, 8 GB RAM, 60 GB disk)?" y; then
+                podman machine init --cpus 4 --memory 8192 --disk-size 60 || die "podman machine init failed."
+            else
+                die "A podman machine is required: podman machine init && podman machine start"
+            fi
+        fi
+        if [[ $ASSUME_YES -eq 1 ]] || ask_yn "Start the podman machine now?" y; then
+            podman machine start || die "podman machine start failed."
+            ok "podman machine started"
+        else
+            die "Start it with: podman machine start"
+        fi
+    fi
+    machine_arch="$(podman info --format '{{.Host.Arch}}' 2>/dev/null || echo unknown)"
+    ok "podman machine architecture: ${machine_arch}"
+    if [[ "$machine_arch" == arm64 || "$machine_arch" == aarch64 ]]; then
+        warn "Apple Silicon: the node image is built for aarch64. goose-redhat for aarch64 is not yet"
+        warn "verified; the build stops with a clear message if your entitlement doesn't provide it."
     fi
 fi
 
@@ -417,6 +511,10 @@ if [[ $SKIP_SECRETS -eq 0 ]]; then
         # deployment mode
         while :; do
             DEPLOY_MODE="$(ask "Deployment mode (podman or kvm)" podman)"
+            if [[ "$PLATFORM" == macos && "$DEPLOY_MODE" == kvm ]]; then
+                warn "KVM mode isn't available on macOS; use podman."
+                continue
+            fi
             [[ "$DEPLOY_MODE" == podman || "$DEPLOY_MODE" == kvm ]] && break
             warn "Enter 'podman' or 'kvm'."
         done
@@ -489,7 +587,10 @@ if [[ $SKIP_SECRETS -eq 0 ]]; then
                 fi
                 ;;
             2)
-                SECRETS_DIR="$(ask "Path to the entitlement folder" /etc/goose/rhsm-secrets)"
+                def_dir=/etc/goose/rhsm-secrets
+                # podman machine only shares the home directory with its VM
+                [[ "$PLATFORM" == macos ]] && def_dir="$HOME/.config/goose/rhsm-secrets"
+                SECRETS_DIR="$(ask "Path to the entitlement folder" "$def_dir")"
                 if $SUDO test -d "$SECRETS_DIR/etc-pki-entitlement" && $SUDO test -d "$SECRETS_DIR/rhsm" && $SUDO test -f "$SECRETS_DIR/redhat.repo"; then
                     ok "$SECRETS_DIR has the expected layout"
                 else
@@ -522,7 +623,7 @@ if [[ $SKIP_SECRETS -eq 0 ]]; then
         {
             echo "---"
             echo "# Local, machine-specific settings (no credentials). Ignored by git."
-            echo "# Generated by bootstrap.sh on $(date -Iseconds). The playbooks load this file"
+            echo "# Generated by bootstrap.sh on $(iso_now). The playbooks load this file"
             echo "# automatically; -e on the command line overrides it."
             echo "deployment_mode: $(yq "$DEPLOY_MODE")"
             case "$ENT" in
@@ -540,7 +641,7 @@ if [[ $SKIP_SECRETS -eq 0 ]]; then
             {
                 echo "---"
                 echo "# Credentials only. Ignored by git - never commit. Generated by bootstrap.sh"
-                echo "# on $(date -Iseconds). Use with: -e @secrets.yml (add --ask-vault-pass if encrypted)."
+                echo "# on $(iso_now). Use with: -e @secrets.yml (add --ask-vault-pass if encrypted)."
                 echo "# Keep non-secret settings in settings.yml: Ansible redacts every value of an"
                 echo "# encrypted vars file wherever that text appears in output."
                 echo "insights_org_id: $(yq "$ORG_ID")"
@@ -572,12 +673,15 @@ fi
 
 # ---------------------------------------------------------------- summary
 step "Ready"
-cmd=(ansible-playbook deploy-goose-server.yml -K)
+# -K: sudo password for the playbooks' privilege escalation (not used on macOS)
+common=()
+[[ "$PLATFORM" != macos ]] && common+=(-K)
 if [[ -e "$SECRETS_FILE" ]]; then
-    cmd+=(-e @secrets.yml)
-    [[ $ENCRYPTED -eq 1 ]] && cmd+=(--ask-vault-pass)
+    common+=(-e @secrets.yml)
+    [[ $ENCRYPTED -eq 1 ]] && common+=(--ask-vault-pass)
 fi
-td=(ansible-playbook teardown-goose-server.yml -K "${cmd[@]:3}")
+cmd=(ansible-playbook deploy-goose-server.yml ${common[@]+"${common[@]}"})
+td=(ansible-playbook teardown-goose-server.yml ${common[@]+"${common[@]}"})
 echo "  Deploy with:"
 echo "    cd ${SCRIPT_DIR} && ${cmd[*]}"
 echo "  Tear down with:"

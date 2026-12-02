@@ -2,7 +2,7 @@
 - name: Deploy RHEL 10 Image Mode Server with Goose-RedHat
   hosts: localhost
   connection: local
-  become: true
+  become: "{{ goose_become }}"
   gather_facts: true
   # Point every root podman command at the registry credentials found in pre_tasks.
   environment: "{{ {'REGISTRY_AUTH_FILE': registry_authfile_found} if (registry_authfile_found | default('')) else {} }}"
@@ -30,6 +30,13 @@
         fail_msg: >-
           deployment_mode must be 'kvm' or 'podman', and insights_org_id /
           insights_activation_key must be set together (or both left empty).
+
+    - name: Stop if KVM mode isn't available on this host platform
+      when: deployment_mode == 'kvm' and not (host_supports_kvm | default(true) | bool)
+      ansible.builtin.fail:
+        msg: >-
+          KVM mode isn't available on {{ host_platform }} (no KVM). Use
+          deployment_mode=podman, which runs the node as a container in the podman machine VM.
 
     - name: Require an SSH public key for the KVM admin user
       when: deployment_mode == 'kvm'
@@ -60,19 +67,20 @@
           collection) or run: ansible-galaxy collection install community.general
 
     - name: Ensure deployment dependencies are installed
+      when: (host_container_packages + (kvm_packages if deployment_mode == 'kvm' else [])) | length > 0
       ansible.builtin.package:
         name: "{{ host_container_packages + (kvm_packages if deployment_mode == 'kvm' else []) }}"
         state: present
         update_cache: "{{ host_package_update_cache }}"
 
     - name: Check the Podman version (Podman mode runs as a Quadlet unit, Podman 4.4 or newer)
-      when: deployment_mode == 'podman'
+      when: deployment_mode == 'podman' and (host_container_runtime | default('quadlet')) == 'quadlet'
       ansible.builtin.command: podman --version
       register: podman_version
       changed_when: false
 
     - name: Fail if Podman is too old for Quadlet
-      when: deployment_mode == 'podman'
+      when: deployment_mode == 'podman' and (host_container_runtime | default('quadlet')) == 'quadlet'
       ansible.builtin.assert:
         that: podman_version.stdout.split()[-1] is version('4.4', '>=')
         fail_msg: >-
@@ -81,6 +89,7 @@
           deployment_mode=kvm.
 
     - name: Check whether systemd is running
+      when: host_requires_systemd | default(true) | bool
       # /run/systemd/system exists only while systemd is PID 1 (systemd's own
       # sd_booted() test). The service_mgr fact can claim systemd merely
       # because systemctl is installed.
@@ -89,6 +98,7 @@
       register: systemd_run_dir
 
     - name: Require systemd (the Quadlet unit and the libvirt daemons run under it)
+      when: host_requires_systemd | default(true) | bool
       ansible.builtin.assert:
         that: systemd_run_dir.stat.isdir | default(false)
         fail_msg: >-
@@ -184,6 +194,8 @@
           ansible.builtin.tempfile:
             state: directory
             suffix: goose-builder-creds
+            # inside rhsm_builder_dir: 0700, and shared with podman machine on macOS
+            path: "{{ rhsm_builder_dir }}"
           register: builder_creds
 
         - name: Register (once) and export the build entitlement
@@ -212,17 +224,17 @@
                   - --hostname
                   - "{{ rhsm_builder_name }}"
                   - -v
-                  - "{{ rhsm_builder_dir }}/state/consumer:/etc/pki/consumer:Z"
+                  - "{{ rhsm_builder_dir }}/state/consumer:/etc/pki/consumer{{ bind_relabel }}"
                   - -v
-                  - "{{ rhsm_builder_dir }}/state/entitlement:/etc/pki/entitlement:Z"
+                  - "{{ rhsm_builder_dir }}/state/entitlement:/etc/pki/entitlement{{ bind_relabel }}"
                   - -v
-                  - "{{ rhsm_builder_dir }}/state/lib:/var/lib/rhsm:Z"
+                  - "{{ rhsm_builder_dir }}/state/lib:/var/lib/rhsm{{ bind_relabel }}"
                   - -v
-                  - "{{ rhsm_builder_dir }}/secrets:/out:Z"
+                  - "{{ rhsm_builder_dir }}/secrets:/out{{ bind_relabel }}"
                   - -v
-                  - "{{ rhsm_builder_dir }}/rhsm-builder.sh:/usr/local/bin/rhsm-builder:ro,Z"
+                  - "{{ rhsm_builder_dir }}/rhsm-builder.sh:/usr/local/bin/rhsm-builder{{ bind_relabel_ro }}"
                   - -v
-                  - "{{ builder_creds.path }}:/run/goose-builder-creds:ro,Z"
+                  - "{{ builder_creds.path }}:/run/goose-builder-creds{{ bind_relabel_ro }}"
                   - "{{ base_image }}"
                   - /usr/local/bin/rhsm-builder
               register: builder_run
@@ -332,7 +344,7 @@
         argv: >-
           {{ ['podman', 'build', '--pull=newer']
              + (['--no-cache'] if build_no_cache | bool else [])
-             + (['-v', rhsm_secrets_dir_effective ~ ':/run/secrets:ro,z'] if rhsm_secrets_dir_effective else [])
+             + (['-v', rhsm_secrets_dir_effective ~ ':/run/secrets' ~ bind_relabel_ro_shared] if rhsm_secrets_dir_effective else [])
              + ['-t', image_ref, '-f', 'Containerfile', '.'] }}
         chdir: "{{ build_dir }}"
       changed_when: false
@@ -385,6 +397,7 @@
               no_log: true
 
         - name: Install Quadlet unit
+          when: (host_container_runtime | default('quadlet')) == 'quadlet'
           ansible.builtin.template:
             src: templates/goose-node.container.j2
             dest: "/etc/containers/systemd/{{ vm_name }}.container"
@@ -398,6 +411,7 @@
           failed_when: false
 
         - name: Start (or restart onto the new image) the container service
+          when: (host_container_runtime | default('quadlet')) == 'quadlet'
           ansible.builtin.systemd_service:
             name: "{{ vm_name }}.service"
             daemon_reload: true
@@ -407,6 +421,49 @@
                      or container_info.rc != 0
                      or (container_info.stdout | from_json)[0].Image != image_id)
                  else 'started' }}
+
+        # Hosts without Quadlet (macOS): plain `podman run --restart=always`,
+        # recreated only when the image or the run options change.
+        - name: Assemble the container run options (hosts without Quadlet)
+          when: (host_container_runtime | default('quadlet')) == 'podman'
+          ansible.builtin.set_fact:
+            node_run_options: >-
+              {{ ['--hostname', vm_name, '--restart=always', '--systemd=always',
+                  '-v', vm_name ~ '-var:/var:Z',
+                  '-v', vm_name ~ '-rhsm-consumer:/etc/pki/consumer:Z',
+                  '-v', vm_name ~ '-rhsm-entitlement:/etc/pki/entitlement:Z']
+                 + (['-v', credstore_dir ~ ':/run/credstore' ~ bind_relabel_ro]
+                    if (registration_enabled | bool) else [])
+                 + (['--privileged'] if (podman_privileged | bool) else []) }}
+
+        - name: Decide whether the container must be (re)created (hosts without Quadlet)
+          when: (host_container_runtime | default('quadlet')) == 'podman'
+          ansible.builtin.set_fact:
+            node_options_hash: "{{ (node_run_options | join(' ') ~ ' ' ~ image_ref) | hash('sha256') }}"
+            node_current: "{{ (container_info.stdout | from_json)[0] if container_info.rc == 0 else {} }}"
+
+        - name: Create or recreate the container (hosts without Quadlet)
+          when:
+            - (host_container_runtime | default('quadlet')) == 'podman'
+            - >-
+              node_current == {} or node_current.Image != image_id or
+              ((node_current.Config.Labels | default({}, true)).get('goose.options-hash', '') != node_options_hash)
+          ansible.builtin.command:
+            argv: >-
+              {{ ['podman', 'run', '-d', '--replace', '--name', vm_name,
+                  '--label', 'goose.options-hash=' ~ node_options_hash]
+                 + node_run_options + [image_ref, '/sbin/init'] }}
+          changed_when: true
+
+        - name: Start the container if it is stopped (hosts without Quadlet)
+          when:
+            - (host_container_runtime | default('quadlet')) == 'podman'
+            - node_current != {}
+            - node_current.Image == image_id
+            - (node_current.Config.Labels | default({}, true)).get('goose.options-hash', '') == node_options_hash
+            - not (node_current.State.Running | default(false))
+          ansible.builtin.command: podman start {{ vm_name }}
+          changed_when: true
 
         - name: Wait for the container to finish booting (includes first-boot registration)
           when: (goose_verify | bool)
@@ -593,13 +650,18 @@
 
     - name: Next steps - connect, stand up, tear down
       ansible.builtin.debug:
-        msg: "{{ wsl_lines + (podman_lines if deployment_mode == 'podman' else kvm_lines) + cli_lines }}"
+        msg: >-
+          {{ wsl_lines
+             + ((podman_lines if (host_container_runtime | default('quadlet')) == 'quadlet' else podman_run_lines)
+                if deployment_mode == 'podman' else kvm_lines)
+             + cli_lines }}
       vars:
         secrets_args: >-
           {{ (' -e @secrets.yml' if secrets_head.rc in [0, 1] else '')
              ~ (' --ask-vault-pass' if secrets_head.rc == 0 else '') }}
-        deploy_cmd: "cd {{ playbook_dir }} && ansible-playbook deploy-goose-server.yml -K{{ secrets_args }}"
-        teardown_cmd: "cd {{ playbook_dir }} && ansible-playbook teardown-goose-server.yml -K{{ secrets_args }}"
+        become_flag: "{{ ' -K' if (goose_become | bool) else '' }}"
+        deploy_cmd: "cd {{ playbook_dir }} && ansible-playbook deploy-goose-server.yml{{ become_flag }}{{ secrets_args }}"
+        teardown_cmd: "cd {{ playbook_dir }} && ansible-playbook teardown-goose-server.yml{{ become_flag }}{{ secrets_args }}"
         vm_ip: "{{ ((vm_addr | default({})).stdout | default('')) | regex_search('(\\d+\\.){3}\\d+') | default('', true) }}"
         mode_arg: "{{ '' if deployment_mode == 'podman' else ' -e deployment_mode=' ~ deployment_mode }}"
         ssh_line: >-
@@ -622,6 +684,15 @@
           - "  sudo podman exec {{ vm_name }} /usr/libexec/goose-verify    # re-check the goose backend"
           - "  sudo systemctl status {{ vm_name }}.service     # restart | stop | start"
           - "  sudo journalctl -u {{ vm_name }}.service"
+        podman_run_lines:
+          - "CONNECT (container {{ vm_name }} in the podman machine VM):"
+          - "  podman exec -it {{ vm_name }} bash -l    # use a login shell - it sets up goose's config"
+          - "  goose                                    # start a session (provider rhel_cla)"
+          - "CHECK / MANAGE:"
+          - "  podman exec {{ vm_name }} /usr/libexec/goose-verify    # re-check the goose backend"
+          - "  podman ps --filter name={{ vm_name }}     # podman restart | stop | start {{ vm_name }}"
+          - "  podman logs {{ vm_name }}"
+          - "  podman machine start                     # after a reboot, start the machine first"
         kvm_lines:
           - "CONNECT (KVM VM {{ vm_name }}):"
           - "{{ ssh_line }}"
@@ -637,4 +708,4 @@
           - "TEAR DOWN (removes container/VM, volumes, local image, build dir; asks to confirm):"
           - "  {{ teardown_cmd }}                          # add -e teardown_confirm=yes to skip the prompt"
           - "FULL CYCLE:"
-          - "  {{ teardown_cmd }} -e teardown_confirm=yes && ansible-playbook deploy-goose-server.yml -K{{ secrets_args }}{{ mode_arg }}"
+          - "  {{ teardown_cmd }} -e teardown_confirm=yes && ansible-playbook deploy-goose-server.yml{{ become_flag }}{{ secrets_args }}{{ mode_arg }}"
