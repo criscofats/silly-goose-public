@@ -73,6 +73,17 @@ podman_privileged: false
 insights_org_id: ""
 insights_activation_key: ""
 
+# --- Privilege escalation -------------------------------------------------
+# Ubuntu 25.10+ makes sudo-rs the default sudo. ansible-core before 2.22.1
+# (e.g. 2.20 from Ubuntu 26.04's packages) doesn't recognise sudo-rs's password
+# prompt, so become times out. When sudo is sudo-rs and classic sudo (sudo.ws)
+# is installed, escalate with sudo.ws, which works with every ansible-core.
+# Override with -e ansible_become_exe=<command>.
+ansible_become_exe: >-
+  {{ lookup('ansible.builtin.pipe',
+     'if sudo --version 2>/dev/null | grep -q sudo-rs && command -v sudo.ws >/dev/null 2>&1;'
+     ~ ' then echo sudo.ws; else echo sudo; fi') }}
+
 # --- Derived (don't edit) -------------------------------------------------
 image_ref: "{{ (image_registry ~ ':' ~ image_tag) if image_registry else ('localhost/' ~ image_name ~ ':' ~ image_tag) }}"
 registration_enabled: "{{ (insights_org_id | length > 0) and (insights_activation_key | length > 0) }}"

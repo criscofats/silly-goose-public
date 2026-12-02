@@ -198,6 +198,17 @@ IS_RHEL=0
 if [[ -n "$SUDO" ]] && ! command -v sudo >/dev/null 2>&1; then
     die "sudo is not installed. Install it as root (${PKG_INSTALL[*]} sudo) and add your user to the ${ADMIN_GROUP} group."
 fi
+# sudo-rs (Ubuntu 25.10+ default): ansible-core before 2.22.1 can't answer its
+# password prompt. The playbooks then escalate with classic sudo (sudo.ws).
+if sudo --version 2>/dev/null | grep -q sudo-rs; then
+    if command -v sudo.ws >/dev/null 2>&1; then
+        ok "sudo is sudo-rs: the playbooks will escalate with classic sudo (sudo.ws)"
+    else
+        warn "sudo is sudo-rs and classic sudo (sudo.ws) isn't installed. ansible-core older than 2.22.1"
+        warn "can't answer sudo-rs password prompts, so the playbooks would time out. Fix either way:"
+        echo "    install classic sudo (on Ubuntu: sudo apt-get install sudo), or use ansible-core 2.22.1 or newer."
+    fi
+fi
 
 # ------------------------------------------------------- WSL and systemd
 # Test-only overrides: OSRELEASE_FILE (kernel release) and SYSTEMD_DIR.

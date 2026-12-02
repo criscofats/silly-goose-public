@@ -80,16 +80,23 @@
           (Quadlet). Use a newer distribution release (e.g. Debian 13, Ubuntu 24.04) or
           deployment_mode=kvm.
 
+    - name: Check whether systemd is running
+      # /run/systemd/system exists only while systemd is PID 1 (systemd's own
+      # sd_booted() test). The service_mgr fact can claim systemd merely
+      # because systemctl is installed.
+      ansible.builtin.stat:
+        path: /run/systemd/system
+      register: systemd_run_dir
+
     - name: Require systemd (the Quadlet unit and the libvirt daemons run under it)
       ansible.builtin.assert:
-        that: ansible_facts['service_mgr'] | default('') == 'systemd'
+        that: systemd_run_dir.stat.isdir | default(false)
         fail_msg: >-
           {{ ('systemd is not running in this WSL distribution. Enable it: run ./bootstrap.sh '
                ~ '(it offers to), or add "[boot]" and "systemd=true" to /etc/wsl.conf, then run '
                ~ '"wsl --shutdown" in PowerShell, reopen the distribution and re-run.')
-             if host_is_wsl | bool else
-             ('This host is not running systemd (service manager: '
-               ~ (ansible_facts['service_mgr'] | default('unknown')) ~ '). Both deployment modes need it.') }}
+             if host_is_wsl | default(false) | bool else
+             'This host is not running systemd (/run/systemd/system is missing). Both deployment modes need it.' }}
 
     - name: Check for /dev/kvm (KVM mode)
       when: deployment_mode == 'kvm'
@@ -106,7 +113,7 @@
                ~ 'and a supported CPU). In the .wslconfig file in your Windows user folder (%UserProfile%) set "[wsl2]" and '
                ~ '"nestedVirtualization=true", run "wsl --shutdown", reopen and re-run - or use '
                ~ 'deployment_mode=podman.')
-             if host_is_wsl | bool else
+             if host_is_wsl | default(false) | bool else
              ('/dev/kvm is missing: enable hardware virtualization (VT-x/AMD-V) in the firmware, '
                ~ 'or use deployment_mode=podman.') }}
 
