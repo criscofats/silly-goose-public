@@ -65,12 +65,12 @@ Options: `-y` installs missing packages without asking; `--no-secrets` and `--no
 | Debian 13 and newer, Ubuntu 24.04 and newer | Supported | `apt-get`, AppArmor, `libvirtd`. Ubuntu 24.04 ships ansible-core 2.16, which works. Ubuntu 25.10+ defaults to sudo-rs; the playbooks then escalate with classic `sudo.ws` automatically |
 | openSUSE Tumbleweed / Leap 16, SLES | Supported | `zypper`, modular libvirt daemons. Needs the full `ansible` package (`community.general`) |
 | Arch Linux | Supported | `pacman`, modular libvirt daemons. Needs the full `ansible` package; `bootstrap.sh` installs with `pacman -Syu`, which also upgrades the system |
-| Windows 10/11 via WSL 2 | Supported (tested by simulation) | Runs inside any supported distro above in WSL 2. See [Windows (WSL 2)](#windows-wsl-2) |
+| Windows 10/11 via WSL 2 | Supported, full deploy verified (Ubuntu 26.04, Podman mode) | Runs inside any supported distro above in WSL 2. See [Windows (WSL 2)](#windows-wsl-2) |
 | macOS | Planned | Work in progress on a feature branch |
 
 **Podman mode needs Podman 4.4 or newer** (Quadlet). The deploy checks this and stops with a clear message on older releases such as Debian 12 (Podman 4.3); use a newer release or `deployment_mode=kvm` there.
 
-**What has been tested on the newer platforms:** in fresh containers of Debian 13, Ubuntu 24.04, openSUSE Tumbleweed and Arch, `bootstrap.sh` installed the dependencies, and the deploy detected the platform, installed Podman and every KVM package by its real name, and passed the Podman version check. Debian 12 was refused as intended, and teardown completed. A full deploy (image build, VM or container start, goose verification) has only been run on Fedora; on the others it's expected to work, since those steps happen inside containers and the RHEL image, but it hasn't been verified yet.
+**What has been tested on the newer platforms:** in fresh containers of Debian 13, Ubuntu 24.04, openSUSE Tumbleweed and Arch, `bootstrap.sh` installed the dependencies, and the deploy detected the platform, installed Podman and every KVM package by its real name, and passed the Podman version check. Debian 12 was refused as intended, and teardown completed. A full deploy (image build, container start, registration and goose verification) has been run on Fedora and on Ubuntu 26.04 in WSL 2, both in Podman mode. Debian, openSUSE and Arch, and KVM mode outside Fedora, are expected to work, since those steps happen inside containers and the RHEL image, but haven't been verified end to end yet.
 
 The playbooks and `bootstrap.sh` detect the host and stop with a clear message on anything else. Everything host-specific sits in one place, so adding a platform is mostly additive:
 
@@ -105,13 +105,15 @@ Ansible doesn't run natively on Windows, so on Windows everything runs inside a 
    Then run `wsl --shutdown` and reopen. Podman mode needs none of this.
 4. **Deploy and connect from the WSL shell,** with the same commands as on Linux. The end-of-run summary reminds you that the commands belong in WSL, not PowerShell. A KVM VM sits on libvirt's NAT network inside WSL, so `ssh goose@<ip>` works from the WSL shell but not directly from Windows.
 
-**How this was tested:** WSL can't run on the Linux machine used for development, so the WSL logic was tested by simulation in Fedora containers:
-- WSL 2 and WSL 1 kernel strings: WSL 1 is refused;
-- missing systemd: `/etc/wsl.conf` is edited and the original preserved;
-- systemd running as PID 1: the checks pass;
-- missing `/dev/kvm`: the messages appear.
+**How this was tested:**
+- **Real Windows run:** a full Podman-mode deploy on **Ubuntu 26.04 in WSL 2** (kernel 6.18 WSL2, ansible-core 2.20.1, sudo-rs). `bootstrap.sh`, the image build, the container start and registration all worked, and the goose check reported `OK: RHEL command-line assistant backend answered`. This run is what exposed the sudo-rs escalation problem, now handled automatically.
+- **Simulated in Fedora containers,** for the paths that run didn't cover:
+  - WSL 2 and WSL 1 kernel strings: WSL 1 is refused;
+  - missing systemd: `/etc/wsl.conf` is edited and the original preserved;
+  - systemd running as PID 1: the checks pass;
+  - missing `/dev/kvm`: the messages appear.
 
-A real Windows run hasn't been done yet.
+KVM mode on WSL (nested virtualization) hasn't been run on real hardware yet.
 
 ## Prerequisites
 
