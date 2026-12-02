@@ -199,6 +199,70 @@ if [[ -n "$SUDO" ]] && ! command -v sudo >/dev/null 2>&1; then
     die "sudo is not installed. Install it as root (${PKG_INSTALL[*]} sudo) and add your user to the ${ADMIN_GROUP} group."
 fi
 
+# ------------------------------------------------------- WSL and systemd
+# Test-only overrides: OSRELEASE_FILE (kernel release) and SYSTEMD_DIR.
+OSRELEASE_FILE="${OSRELEASE_FILE:-/proc/sys/kernel/osrelease}"
+SYSTEMD_DIR="${SYSTEMD_DIR:-/run/systemd/system}"
+IS_WSL=0
+kernel_rel="$(cat "$OSRELEASE_FILE" 2>/dev/null || true)"
+if [[ "${kernel_rel,,}" == *microsoft* ]]; then
+    IS_WSL=1
+    [[ "${kernel_rel,,}" == *wsl2* ]] || die "This is WSL 1, which can't run containers or systemd. Convert it to WSL 2 in PowerShell: wsl --set-version <distro> 2   (list with: wsl --list --verbose)"
+    ok "Running in WSL 2 (kernel ${kernel_rel})"
+fi
+
+# wsl_conf_with_systemd <file>: print the file with "systemd=true" in [boot],
+# keeping every other line (an existing systemd= line in [boot] is replaced).
+wsl_conf_with_systemd() {
+    local f="$1" line in_boot=0 seen_boot=0 placed=0
+    if [[ -f "$f" ]]; then
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            if [[ "$line" =~ ^[[:space:]]*\[ ]]; then
+                if [[ $in_boot -eq 1 && $placed -eq 0 ]]; then echo "systemd=true"; placed=1; fi
+                in_boot=0
+                if [[ "$line" =~ ^[[:space:]]*\[boot\] ]]; then in_boot=1; seen_boot=1; fi
+                printf '%s\n' "$line"
+                continue
+            fi
+            if [[ $in_boot -eq 1 && "$line" =~ ^[[:space:]]*systemd[[:space:]]*= ]]; then
+                if [[ $placed -eq 0 ]]; then echo "systemd=true"; placed=1; fi
+                continue
+            fi
+            printf '%s\n' "$line"
+        done < "$f"
+    fi
+    if [[ $in_boot -eq 1 && $placed -eq 0 ]]; then echo "systemd=true"; placed=1; fi
+    if [[ $seen_boot -eq 0 ]]; then printf '[boot]\nsystemd=true\n'; fi
+}
+
+if [[ -d "$SYSTEMD_DIR" ]]; then
+    ok "systemd is running"
+elif [[ $IS_WSL -eq 1 ]]; then
+    warn "systemd is not running in this WSL distribution; the playbooks need it."
+    if grep -Eq '^[[:space:]]*systemd[[:space:]]*=[[:space:]]*true' /etc/wsl.conf 2>/dev/null; then
+        warn "/etc/wsl.conf already enables it, so WSL just needs a restart:"
+        echo "    in PowerShell run:  wsl --shutdown"
+        echo "    then reopen this distribution and run ./bootstrap.sh again."
+        exit 1
+    fi
+    if ask_yn "Enable systemd in /etc/wsl.conf now?" y; then
+        tmp="$(mktemp)"
+        wsl_conf_with_systemd /etc/wsl.conf > "$tmp"
+        if [[ -f /etc/wsl.conf ]]; then
+            $SUDO cp -p /etc/wsl.conf "/etc/wsl.conf.bak-$(date +%Y%m%d-%H%M%S)" || die "Could not back up /etc/wsl.conf."
+        fi
+        $SUDO install -m 0644 "$tmp" /etc/wsl.conf || die "Could not write /etc/wsl.conf."
+        rm -f "$tmp"
+        ok "Enabled systemd in /etc/wsl.conf (previous file backed up as /etc/wsl.conf.bak-*)"
+        echo "    Next, in PowerShell run:  wsl --shutdown"
+        echo "    then reopen this distribution and run ./bootstrap.sh again."
+        exit 0
+    fi
+    die "systemd is required. Add \"[boot]\" and \"systemd=true\" to /etc/wsl.conf, then run 'wsl --shutdown' in PowerShell."
+else
+    warn "systemd is not running (PID 1 is '$(cat /proc/1/comm 2>/dev/null || echo unknown)'); the playbooks need it on the deployment host."
+fi
+
 # --------------------------------------------------------- dependencies
 step "Checking dependencies"
 
@@ -270,6 +334,11 @@ if [[ -e /dev/kvm ]]; then
     ok "/dev/kvm present (KVM mode available)"
 else
     warn "/dev/kvm not found: KVM mode won't work on this host (Podman mode will)"
+    if [[ $IS_WSL -eq 1 ]]; then
+        echo "    For KVM mode in WSL, enable nested virtualization (Windows 11, supported CPU):"
+        echo "    in %UserProfile%\\.wslconfig on Windows add  [wsl2]  and  nestedVirtualization=true,"
+        echo "    then run 'wsl --shutdown' in PowerShell and reopen this distribution."
+    fi
 fi
 
 # --------------------------------------------------------- registry login
