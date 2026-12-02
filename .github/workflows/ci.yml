@@ -97,6 +97,9 @@ jobs:
           - name: goose-verify (exit codes, MCP reporting)
             image: "registry.fedoraproject.org/fedora:latest"
             script: goose-verify.sh
+          - name: bootstrap re-run (settings vs credentials)
+            image: "registry.fedoraproject.org/fedora:latest"
+            script: bootstrap-rerun.sh
     steps:
       - uses: actions/checkout@v4
       - name: ${{ matrix.script }}

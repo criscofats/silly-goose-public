@@ -469,230 +469,292 @@ fi
 # them apart: ansible-core 2.22+ registers every value of a vault-encrypted
 # vars file as a secret and redacts that text everywhere in output, so a
 # setting like deployment_mode: podman in an encrypted file shows as $REDACTED$.
+#
+# On a re-run the two files are handled independently: "Change your settings?"
+# rewrites only settings.yml (current values are the defaults), and "Replace
+# your credentials?" rewrites only secrets.yml (which may be encrypted, so it
+# is never read).
 ENCRYPTED=0
 DEPLOY_MODE="podman"
 is_vault() { grep -q 'ANSIBLE_VAULT' "$1" 2>/dev/null; }
 
-if [[ $SKIP_SECRETS -eq 0 ]]; then
-    step "Local settings (settings.yml) and credentials (secrets.yml)"
-    write_it=1
-    if [[ -e "$SETTINGS_FILE" || -e "$SECRETS_FILE" ]]; then
-        [[ -e "$SETTINGS_FILE" ]] && warn "settings.yml already exists."
-        if [[ -e "$SECRETS_FILE" ]]; then
-            if is_vault "$SECRETS_FILE"; then
-                warn "secrets.yml already exists (ansible-vault encrypted)."
-                ENCRYPTED=1
-            else
-                warn "secrets.yml already exists."
-            fi
-            if [[ ! -e "$SETTINGS_FILE" ]]; then
-                warn "No settings.yml: secrets.yml is probably the older combined format (settings and"
-                warn "credentials in one file). If it is encrypted, Ansible redacts every value in it from"
-                warn "output - e.g. 'podman' shows as \$REDACTED\$. Replace it to split it into two files."
-            fi
+# setting_value <key>: current value from settings.yml (quotes stripped), or ""
+setting_value() {
+    [[ -f "$SETTINGS_FILE" ]] || return 0
+    sed -n "s/^$1:[[:space:]]*//p" "$SETTINGS_FILE" | head -n 1 \
+        | sed -e "s/^'\(.*\)'\$/\1/" -e 's/^"\(.*\)"$/\1/'
+}
+
+# backup <file>: keep a timestamped copy before rewriting it
+backup() {
+    local f="$1" stamp
+    [[ -e "$f" ]] || return 0
+    stamp="$(date +%Y%m%d-%H%M%S)"
+    cp -p "$f" "${f}.bak-${stamp}"
+    ok "Backed up $(basename "$f") to $(basename "$f").bak-${stamp}"
+}
+
+# current settings (defaults for a re-run)
+CUR_MODE="$(setting_value deployment_mode)"
+CUR_DIR="$(setting_value rhsm_secrets_dir)"
+CUR_MCP="$(setting_value goose_mcp_server)"
+if [[ "$(setting_value rhsm_builder_register)" == true ]]; then CUR_ENT=1
+elif [[ -n "$CUR_DIR" ]]; then CUR_ENT=2
+elif [[ -f "$SETTINGS_FILE" ]]; then CUR_ENT=3
+elif [[ $IS_RHEL -eq 1 ]]; then CUR_ENT=3
+else CUR_ENT=1
+fi
+if [[ -z "$CUR_DIR" ]]; then
+    CUR_DIR=/etc/goose/rhsm-secrets
+    # podman machine only shares the home directory with its VM
+    [[ "$PLATFORM" == macos ]] && CUR_DIR="$HOME/.config/goose/rhsm-secrets"
+fi
+
+prompt_mode() {
+    while :; do
+        DEPLOY_MODE="$(ask "Deployment mode (podman or kvm)" "${CUR_MODE:-podman}")"
+        if [[ "$PLATFORM" == macos && "$DEPLOY_MODE" == kvm ]]; then
+            warn "KVM mode isn't available on macOS; use podman."
+            continue
         fi
-        if ask_yn "Replace them? (existing files are kept as timestamped backups)" n; then
-            stamp="$(date +%Y%m%d-%H%M%S)"
-            for f in "$SETTINGS_FILE" "$SECRETS_FILE"; do
-                if [[ -e "$f" ]]; then
-                    cp -p "$f" "${f}.bak-${stamp}"
-                    ok "Backed up $(basename "$f") to $(basename "$f").bak-${stamp}"
-                fi
-            done
-            ENCRYPTED=0
+        [[ "$DEPLOY_MODE" == podman || "$DEPLOY_MODE" == kvm ]] && break
+        warn "Enter 'podman' or 'kvm'."
+    done
+}
+
+prompt_credentials() {
+    echo
+    echo "  ${B}Red Hat registration${N} - the deployed node registers itself with Red Hat"
+    echo "  and Insights on boot (required for the goose command-line assistant backend)."
+    echo "  Create an activation key at https://console.redhat.com/insights/connector/activation-keys"
+    while :; do
+        ORG_ID="$(ask_masked "Organization ID (blank to skip automatic registration)")"
+        [[ -z "$ORG_ID" || "$ORG_ID" =~ ^[0-9]+$ ]] && break
+        warn "The organization ID is numeric."
+    done
+    [[ -n "$ORG_ID" ]] || return 0
+    while :; do
+        ACT_KEY="$(ask_secret "Activation key name (hidden)")"
+        [[ "$ACT_KEY" =~ ^[A-Za-z0-9._-]+$ ]] && break
+        warn "Activation key names use letters, digits, '.', '_' and '-' only."
+    done
+    # Ansible redacts a vault-encrypted value wherever its full text appears
+    # in output. A short key, or one contained in text this project prints,
+    # would garble unrelated output (e.g. key 'goose' -> '$REDACTED$-proxy').
+    local clash="" term
+    for term in goose-admin-node goose-proxy goose-image-builder goose-rhel10-troubleshooter \
+                goose-verify goose-register podman kvm rhel redhat registry.redhat.io insights \
+                localhost admin root latest deploy teardown systemd quadlet bootc; do
+        [[ "$term" == *"$ACT_KEY"* ]] && { clash="$term"; break; }
+    done
+    if [[ -n "$clash" || ${#ACT_KEY} -lt 8 ]]; then
+        if [[ -n "$clash" ]]; then
+            warn "This activation key name is part of '$clash', which appears in normal output."
         else
-            write_it=0
-            ok "Keeping the existing files"
+            warn "This activation key name is short (under 8 characters)."
+        fi
+        warn "If secrets.yml is encrypted, Ansible will show every occurrence of it as \$REDACTED\$."
+        warn "A longer, specific key name (e.g. goose-demo-node-2026) avoids that. Continuing anyway."
+    fi
+}
+
+prompt_entitlement() {
+    echo
+    echo "  ${B}RHEL content for the image build${N}"
+    echo "    1) Use my Red Hat account (registers a 'goose-image-builder' identity; no files to copy)"
+    echo "    2) Use a folder of entitlement files copied from a registered RHEL system"
+    echo "    3) This host is a registered RHEL system (nothing needed)"
+    while :; do
+        ENT="$(ask "Choose 1, 2 or 3" "$CUR_ENT")"
+        [[ "$ENT" =~ ^[123]$ ]] && break
+    done
+    case "$ENT" in
+        2)
+            SECRETS_DIR="$(ask "Path to the entitlement folder" "$CUR_DIR")"
+            if $SUDO test -d "$SECRETS_DIR/etc-pki-entitlement" && $SUDO test -d "$SECRETS_DIR/rhsm" && $SUDO test -f "$SECRETS_DIR/redhat.repo"; then
+                ok "$SECRETS_DIR has the expected layout"
+            else
+                warn "$SECRETS_DIR doesn't (yet) contain etc-pki-entitlement/, rhsm/ and redhat.repo - see README 'Building on a non-RHEL host'."
+            fi
+            ;;
+        3)
+            if [[ $IS_RHEL -eq 0 ]]; then
+                warn "This host is not RHEL; the playbook will stop and ask for an entitlement source."
+            fi
+            ;;
+    esac
+}
+
+prompt_builder_login() {
+    echo "  No activation key given, so the builder needs your Red Hat login."
+    BUILDER_USER="$(ask "Red Hat username" "")"
+    [[ -n "$BUILDER_USER" ]] || die "A username or an activation key is required for option 1."
+    local p2
+    while :; do
+        BUILDER_PASS="$(ask_secret "Red Hat password (hidden)")"
+        p2="$(ask_secret "Repeat password")"
+        [[ -n "$BUILDER_PASS" && "$BUILDER_PASS" == "$p2" ]] && break
+        warn "Passwords were empty or didn't match."
+    done
+    BUILDER_ORG="$(ask_masked "Organization ID for the builder (only if your login belongs to several orgs)")"
+}
+
+prompt_mcp() {
+    echo
+    echo "  ${B}MCP server for RHEL${N} (developer preview) - lets goose run read-only diagnostics"
+    echo "  on the node itself (failed services, logs, disk). goose still asks before running any tool."
+    local def=n
+    [[ "$CUR_MCP" == true ]] && def=y
+    if ask_yn "Enable the MCP server for RHEL?" "$def"; then GOOSE_MCP=true; else GOOSE_MCP=false; fi
+}
+
+# KVM mode: the admin user's SSH key, and (credentials phase only) an
+# optional console password
+prompt_kvm_access() {
+    echo
+    if [[ -f "$HOME/.ssh/id_ed25519.pub" ]]; then
+        ok "SSH key found: ~/.ssh/id_ed25519.pub (used for the VM's 'goose' admin user)"
+    elif ask_yn "No ~/.ssh/id_ed25519.pub - create one now for the VM's admin user?" y; then
+        mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+        ssh-keygen -t ed25519 -f "$HOME/.ssh/id_ed25519" -C "${USER:-goose}@goose-admin-node"
+    else
+        warn "KVM deploys need an SSH public key (admin_ssh_pubkey_file)."
+    fi
+    if [[ $DO_SECRETS -eq 0 ]]; then
+        echo "  Console password: unchanged (it lives in secrets.yml). To set one, re-run and replace"
+        echo "  your credentials, or add admin_password_hash with: ansible-vault edit secrets.yml"
+        return 0
+    fi
+    echo "  The VM's 'goose' user logs in with your SSH key. A password is only needed"
+    echo "  for the serial console (sudo virsh console), e.g. when networking is broken."
+    ask_yn "Set a console password for 'goose'?" n || return 0
+    if ! command -v openssl >/dev/null 2>&1; then
+        warn "openssl not found, so no password hash can be made; skipping (SSH still works)."
+        return 0
+    fi
+    local cp1 cp2
+    while :; do
+        cp1="$(ask_secret "Console password (hidden)")"
+        cp2="$(ask_secret "Repeat console password")"
+        [[ -n "$cp1" && "$cp1" == "$cp2" ]] && break
+        warn "Passwords were empty or didn't match."
+    done
+    # password on stdin, never on a command line; only the hash is kept
+    ADMIN_HASH="$(printf '%s\n' "$cp1" | openssl passwd -6 -stdin)"
+    [[ "$ADMIN_HASH" == "\$6\$"* ]] || die "openssl did not return a SHA-512 crypt hash."
+    ok "Console password set (stored only as a SHA-512 hash in secrets.yml)"
+}
+
+write_settings() {
+    local tmp
+    tmp="$(mktemp "${SCRIPT_DIR}/.settings.yml.XXXXXX")"
+    chmod 644 "$tmp"
+    {
+        echo "---"
+        echo "# Local, machine-specific settings (no credentials). Ignored by git."
+        echo "# Generated by bootstrap.sh on $(iso_now). The playbooks load this file"
+        echo "# automatically; -e on the command line overrides it."
+        echo "deployment_mode: $(yq "$DEPLOY_MODE")"
+        case "$ENT" in
+            1) echo "rhsm_builder_register: true" ;;
+            2) echo "rhsm_secrets_dir: $(yq "$SECRETS_DIR")" ;;
+        esac
+        echo "goose_mcp_server: $GOOSE_MCP"
+    } > "$tmp"
+    mv -f "$tmp" "$SETTINGS_FILE"
+    ok "Wrote settings.yml (plain text, ignored by git)"
+}
+
+write_secrets() {
+    local tmp
+    if [[ -z "$ORG_ID$ACT_KEY$BUILDER_USER$BUILDER_PASS$BUILDER_ORG$ADMIN_HASH" ]]; then
+        rm -f "$SECRETS_FILE"
+        ENCRYPTED=0
+        ok "No credentials entered, so no secrets.yml (automatic registration stays off)"
+        return 0
+    fi
+    tmp="$(mktemp "${SCRIPT_DIR}/.secrets.yml.XXXXXX")"
+    chmod 600 "$tmp"
+    {
+        echo "---"
+        echo "# Credentials only. Ignored by git - never commit. Generated by bootstrap.sh"
+        echo "# on $(iso_now). Use with: -e @secrets.yml (add --ask-vault-pass if encrypted)."
+        echo "# Keep non-secret settings in settings.yml: Ansible redacts every value of an"
+        echo "# encrypted vars file wherever that text appears in output."
+        echo "insights_org_id: $(yq "$ORG_ID")"
+        echo "insights_activation_key: $(yq "$ACT_KEY")"
+        if [[ -n "$BUILDER_USER" ]]; then
+            echo "rhsm_builder_username: $(yq "$BUILDER_USER")"
+            echo "rhsm_builder_password: $(yq "$BUILDER_PASS")"
+            echo "rhsm_builder_org_id: $(yq "$BUILDER_ORG")"
+        fi
+        if [[ -n "$ADMIN_HASH" ]]; then
+            echo "admin_password_hash: $(yq "$ADMIN_HASH")"
+        fi
+    } > "$tmp"
+    mv -f "$tmp" "$SECRETS_FILE"
+    ENCRYPTED=0
+    ok "Wrote secrets.yml (mode 0600, ignored by git)"
+    if ask_yn "Encrypt secrets.yml with ansible-vault? (recommended; you'll choose a vault password)" y; then
+        if ansible-vault encrypt "$SECRETS_FILE"; then
+            ENCRYPTED=1
+            ok "secrets.yml encrypted - edit it later with: ansible-vault edit secrets.yml"
+        else
+            warn "Encryption failed; secrets.yml is still plain text (mode 0600)."
         fi
     fi
+}
 
-    if [[ $write_it -eq 1 ]]; then
+if [[ $SKIP_SECRETS -eq 0 ]]; then
+    step "Local settings (settings.yml) and credentials (secrets.yml)"
+    DO_SETTINGS=1
+    DO_SECRETS=1
+    [[ -e "$SECRETS_FILE" ]] && is_vault "$SECRETS_FILE" && ENCRYPTED=1
+
+    if [[ -e "$SETTINGS_FILE" ]]; then
+        case "$CUR_ENT" in 1) ent_desc="Red Hat account" ;; 2) ent_desc="folder $CUR_DIR" ;; *) ent_desc="this RHEL host" ;; esac
+        ok "Current settings: mode ${CUR_MODE:-podman}, RHEL content from ${ent_desc}, MCP server ${CUR_MCP:-false}"
+        ask_yn "Change your settings (deployment mode, RHEL content source, MCP server)?" n || DO_SETTINGS=0
+    elif [[ -e "$SECRETS_FILE" ]]; then
+        warn "No settings.yml: secrets.yml is probably the older combined format (settings and"
+        warn "credentials in one file). If it is encrypted, Ansible redacts every value in it from"
+        warn "output - e.g. 'podman' shows as \$REDACTED\$. Replace your credentials to split it."
+    fi
+    if [[ -e "$SECRETS_FILE" ]]; then
+        if [[ $ENCRYPTED -eq 1 ]]; then ok "secrets.yml exists (ansible-vault encrypted)"; else ok "secrets.yml exists"; fi
+        ask_yn "Replace your credentials (org ID, activation key, builder login, console password)?" n || DO_SECRETS=0
+    elif [[ -e "$SETTINGS_FILE" ]]; then
+        ask_yn "Add credentials (registration org ID and activation key, console password)?" n || DO_SECRETS=0
+    fi
+
+    if [[ $DO_SETTINGS -eq 0 && $DO_SECRETS -eq 0 ]]; then
+        DEPLOY_MODE="${CUR_MODE:-podman}"
+        ok "Keeping your settings and credentials"
+    else
         echo "  Press Enter to accept a [default]. Nothing you type here is echoed or logged."
-        echo
+        ORG_ID=""; ACT_KEY=""; BUILDER_USER=""; BUILDER_PASS=""; BUILDER_ORG=""; ADMIN_HASH=""
+        ENT="$CUR_ENT"; SECRETS_DIR="$CUR_DIR"; GOOSE_MCP="${CUR_MCP:-false}"; DEPLOY_MODE="${CUR_MODE:-podman}"
 
-        # deployment mode
-        while :; do
-            DEPLOY_MODE="$(ask "Deployment mode (podman or kvm)" podman)"
-            if [[ "$PLATFORM" == macos && "$DEPLOY_MODE" == kvm ]]; then
-                warn "KVM mode isn't available on macOS; use podman."
-                continue
-            fi
-            [[ "$DEPLOY_MODE" == podman || "$DEPLOY_MODE" == kvm ]] && break
-            warn "Enter 'podman' or 'kvm'."
-        done
-
-        # registration credentials (also the default builder credentials)
-        echo
-        echo "  ${B}Red Hat registration${N} - the deployed node registers itself with Red Hat"
-        echo "  and Insights on boot (required for the goose command-line assistant backend)."
-        echo "  Create an activation key at https://console.redhat.com/insights/connector/activation-keys"
-        ORG_ID=""; ACT_KEY=""
-        while :; do
-            ORG_ID="$(ask_masked "Organization ID (blank to skip automatic registration)")"
-            [[ -z "$ORG_ID" || "$ORG_ID" =~ ^[0-9]+$ ]] && break
-            warn "The organization ID is numeric."
-        done
-        if [[ -n "$ORG_ID" ]]; then
-            while :; do
-                ACT_KEY="$(ask_secret "Activation key name (hidden)")"
-                [[ "$ACT_KEY" =~ ^[A-Za-z0-9._-]+$ ]] && break
-                warn "Activation key names use letters, digits, '.', '_' and '-' only."
-            done
-            # Ansible redacts a vault-encrypted value wherever its full text appears
-            # in output. A short key, or one contained in text this project prints,
-            # would garble unrelated output (e.g. key 'goose' -> '$REDACTED$-proxy').
-            clash=""
-            for term in goose-admin-node goose-proxy goose-image-builder goose-rhel10-troubleshooter \
-                        goose-verify goose-register podman kvm rhel redhat registry.redhat.io insights \
-                        localhost admin root latest deploy teardown systemd quadlet bootc; do
-                [[ "$term" == *"$ACT_KEY"* ]] && { clash="$term"; break; }
-            done
-            if [[ -n "$clash" || ${#ACT_KEY} -lt 8 ]]; then
-                if [[ -n "$clash" ]]; then
-                    warn "This activation key name is part of '$clash', which appears in normal output."
-                else
-                    warn "This activation key name is short (under 8 characters)."
-                fi
-                warn "If secrets.yml is encrypted, Ansible will show every occurrence of it as \$REDACTED\$."
-                warn "A longer, specific key name (e.g. goose-demo-node-2026) avoids that. Continuing anyway."
-            fi
-        fi
-
-        # build entitlement
-        echo
-        echo "  ${B}RHEL content for the image build${N}"
-        echo "    1) Use my Red Hat account (registers a 'goose-image-builder' identity; no files to copy)"
-        echo "    2) Use a folder of entitlement files copied from a registered RHEL system"
-        echo "    3) This host is a registered RHEL system (nothing needed)"
-        def_ent=1; [[ $IS_RHEL -eq 1 ]] && def_ent=3
-        while :; do
-            ENT="$(ask "Choose 1, 2 or 3" "$def_ent")"
-            [[ "$ENT" =~ ^[123]$ ]] && break
-        done
-        BUILDER_USER=""; BUILDER_PASS=""; BUILDER_ORG=""; SECRETS_DIR=""; ADMIN_HASH=""
-        case "$ENT" in
-            1)
-                if [[ -n "$ACT_KEY" ]]; then
-                    ok "The builder will use the organization ID and activation key above."
-                else
-                    echo "  No activation key given, so the builder needs your Red Hat login."
-                    BUILDER_USER="$(ask "Red Hat username" "")"
-                    [[ -n "$BUILDER_USER" ]] || die "A username or an activation key is required for option 1."
-                    while :; do
-                        BUILDER_PASS="$(ask_secret "Red Hat password (hidden)")"
-                        p2="$(ask_secret "Repeat password")"
-                        [[ -n "$BUILDER_PASS" && "$BUILDER_PASS" == "$p2" ]] && break
-                        warn "Passwords were empty or didn't match."
-                    done
-                    unset p2
-                    BUILDER_ORG="$(ask_masked "Organization ID for the builder (only if your login belongs to several orgs)")"
-                fi
-                ;;
-            2)
-                def_dir=/etc/goose/rhsm-secrets
-                # podman machine only shares the home directory with its VM
-                [[ "$PLATFORM" == macos ]] && def_dir="$HOME/.config/goose/rhsm-secrets"
-                SECRETS_DIR="$(ask "Path to the entitlement folder" "$def_dir")"
-                if $SUDO test -d "$SECRETS_DIR/etc-pki-entitlement" && $SUDO test -d "$SECRETS_DIR/rhsm" && $SUDO test -f "$SECRETS_DIR/redhat.repo"; then
-                    ok "$SECRETS_DIR has the expected layout"
-                else
-                    warn "$SECRETS_DIR doesn't (yet) contain etc-pki-entitlement/, rhsm/ and redhat.repo - see README 'Building on a non-RHEL host'."
-                fi
-                ;;
-            3)
-                if [[ $IS_RHEL -eq 0 ]]; then
-                    warn "This host is not RHEL; the playbook will stop and ask for an entitlement source."
-                fi
-                ;;
-        esac
-
-        # KVM admin SSH key
-        if [[ "$DEPLOY_MODE" == kvm ]]; then
+        if [[ $DO_SETTINGS -eq 1 ]]; then
             echo
-            if [[ -f "$HOME/.ssh/id_ed25519.pub" ]]; then
-                ok "SSH key found: ~/.ssh/id_ed25519.pub (used for the VM's 'goose' admin user)"
-            elif ask_yn "No ~/.ssh/id_ed25519.pub - create one now for the VM's admin user?" y; then
-                mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
-                ssh-keygen -t ed25519 -f "$HOME/.ssh/id_ed25519" -C "${USER:-goose}@goose-admin-node"
+            prompt_mode
+        fi
+        [[ $DO_SECRETS -eq 1 ]] && prompt_credentials
+        [[ $DO_SETTINGS -eq 1 ]] && prompt_entitlement
+        if [[ "$ENT" == 1 ]]; then
+            if [[ $DO_SECRETS -eq 0 ]]; then
+                [[ $DO_SETTINGS -eq 1 ]] && ok "The builder will use the credentials already in secrets.yml (activation key or Red Hat login)."
+            elif [[ -n "$ACT_KEY" ]]; then
+                ok "The builder will use the organization ID and activation key above."
             else
-                warn "KVM deploys need an SSH public key (admin_ssh_pubkey_file)."
-            fi
-
-            # optional console password: the admin user is SSH-key-only otherwise
-            echo "  The VM's 'goose' user logs in with your SSH key. A password is only needed"
-            echo "  for the serial console (sudo virsh console), e.g. when networking is broken."
-            if ask_yn "Set a console password for 'goose'?" n; then
-                if ! command -v openssl >/dev/null 2>&1; then
-                    warn "openssl not found, so no password hash can be made; skipping (SSH still works)."
-                else
-                    while :; do
-                        cp1="$(ask_secret "Console password (hidden)")"
-                        cp2="$(ask_secret "Repeat console password")"
-                        [[ -n "$cp1" && "$cp1" == "$cp2" ]] && break
-                        warn "Passwords were empty or didn't match."
-                    done
-                    # password on stdin, never on a command line; only the hash is kept
-                    ADMIN_HASH="$(printf '%s\n' "$cp1" | openssl passwd -6 -stdin)"
-                    unset cp1 cp2
-                    [[ "$ADMIN_HASH" == "\$6\$"* ]] || die "openssl did not return a SHA-512 crypt hash."
-                    ok "Console password set (stored only as a SHA-512 hash in secrets.yml)"
-                fi
+                prompt_builder_login
             fi
         fi
+        [[ $DO_SETTINGS -eq 1 ]] && prompt_mcp
+        [[ "$DEPLOY_MODE" == kvm ]] && prompt_kvm_access
 
-        # settings.yml: plain settings, loaded automatically by the playbooks
-        tmp="$(mktemp "${SCRIPT_DIR}/.settings.yml.XXXXXX")"
-        chmod 644 "$tmp"
-        {
-            echo "---"
-            echo "# Local, machine-specific settings (no credentials). Ignored by git."
-            echo "# Generated by bootstrap.sh on $(iso_now). The playbooks load this file"
-            echo "# automatically; -e on the command line overrides it."
-            echo "deployment_mode: $(yq "$DEPLOY_MODE")"
-            case "$ENT" in
-                1) echo "rhsm_builder_register: true" ;;
-                2) echo "rhsm_secrets_dir: $(yq "$SECRETS_DIR")" ;;
-            esac
-        } > "$tmp"
-        mv -f "$tmp" "$SETTINGS_FILE"
-        ok "Wrote settings.yml (plain text, ignored by git)"
-
-        # secrets.yml: credentials only (if any were entered)
-        if [[ -n "$ORG_ID$ACT_KEY$BUILDER_USER$BUILDER_PASS$BUILDER_ORG$ADMIN_HASH" ]]; then
-            tmp="$(mktemp "${SCRIPT_DIR}/.secrets.yml.XXXXXX")"
-            chmod 600 "$tmp"
-            {
-                echo "---"
-                echo "# Credentials only. Ignored by git - never commit. Generated by bootstrap.sh"
-                echo "# on $(iso_now). Use with: -e @secrets.yml (add --ask-vault-pass if encrypted)."
-                echo "# Keep non-secret settings in settings.yml: Ansible redacts every value of an"
-                echo "# encrypted vars file wherever that text appears in output."
-                echo "insights_org_id: $(yq "$ORG_ID")"
-                echo "insights_activation_key: $(yq "$ACT_KEY")"
-                if [[ -n "$BUILDER_USER" ]]; then
-                    echo "rhsm_builder_username: $(yq "$BUILDER_USER")"
-                    echo "rhsm_builder_password: $(yq "$BUILDER_PASS")"
-                    echo "rhsm_builder_org_id: $(yq "$BUILDER_ORG")"
-                fi
-                if [[ -n "$ADMIN_HASH" ]]; then
-                    echo "admin_password_hash: $(yq "$ADMIN_HASH")"
-                fi
-            } > "$tmp"
-            mv -f "$tmp" "$SECRETS_FILE"
-            ok "Wrote secrets.yml (mode 0600, ignored by git)"
-
-            if ask_yn "Encrypt secrets.yml with ansible-vault? (recommended; you'll choose a vault password)" y; then
-                if ansible-vault encrypt "$SECRETS_FILE"; then
-                    ENCRYPTED=1
-                    ok "secrets.yml encrypted - edit it later with: ansible-vault edit secrets.yml"
-                else
-                    warn "Encryption failed; secrets.yml is still plain text (mode 0600)."
-                fi
-            fi
-        else
-            rm -f "$SECRETS_FILE"
-            ok "No credentials entered, so no secrets.yml (automatic registration stays off)"
-        fi
+        if [[ $DO_SETTINGS -eq 1 ]]; then backup "$SETTINGS_FILE"; write_settings; fi
+        if [[ $DO_SECRETS -eq 1 ]]; then backup "$SECRETS_FILE"; write_secrets; fi
         unset BUILDER_PASS ACT_KEY
     fi
 fi

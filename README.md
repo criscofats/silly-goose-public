@@ -48,13 +48,18 @@ Run it as your normal user, not root. It uses `sudo` only to install packages. I
    - deployment mode;
    - Red Hat org ID and activation key, for the node's automatic registration;
    - how the image build gets RHEL content: your Red Hat account, a copied entitlement folder, or a registered RHEL host;
+   - whether to enable the MCP server for RHEL (`goose_mcp_server`, developer preview);
    - your Red Hat login, if you choose the account option without an activation key;
    - for KVM, it offers to create `~/.ssh/id_ed25519`.
 
    - **`settings.yml`**: deployment mode and entitlement source, in plain text. The playbooks load it automatically.
    - **`secrets.yml`**: org ID, activation key and builder login only. It's written with mode 0600, and the script offers to encrypt the whole file with `ansible-vault`.
 
-   Secrets are typed hidden and values are quoted safely for YAML. If an activation key name is short, or is part of text the project prints (such as `goose` or `node`), the script warns you; see [why](#local-settings-and-credentials). Existing files are kept unless you choose to replace them, in which case they're backed up as `<name>.bak-<timestamp>`, also git-ignored.
+   Secrets are typed hidden and values are quoted safely for YAML. If an activation key name is short, or is part of text the project prints (such as `goose` or `node`), the script warns you; see [why](#local-settings-and-credentials). **Re-running `bootstrap.sh`** handles the two files separately:
+   - **"Change your settings?"** asks for the deployment mode, RHEL content source and MCP server again. Your current values are the defaults, so pressing Enter keeps them. Only `settings.yml` is rewritten.
+   - **"Replace your credentials?"** asks for the org ID, activation key, builder login and console password. Only `secrets.yml` is rewritten.
+
+   A file that's rewritten is backed up first as `<name>.bak-<timestamp>`, also git-ignored. To switch between Podman and KVM, for example, answer yes to the first question and no to the second.
 4. **Prints the deploy and teardown commands** (adding `--ask-vault-pass` if `secrets.yml` is encrypted) and offers to run the deploy.
 
 Options: `-y` installs missing packages without asking; `--no-secrets` and `--no-login` skip those steps; `--allow-root` allows running as root. Everything below describes what the script sets up, if you'd rather do it by hand.
