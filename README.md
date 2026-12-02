@@ -63,7 +63,7 @@ Options: `-y` installs missing packages without asking; `--no-secrets` and `--no
 
 | Platform | Status | Notes |
 |---|---|---|
-| Fedora, RHEL, CentOS Stream and other RHEL-family Linux | Supported, fully tested | `dnf`, SELinux, modular libvirt daemons |
+| Fedora, RHEL, CentOS Stream and other RHEL-family Linux | Supported; Podman mode fully verified, KVM mode not yet run end to end | `dnf`, SELinux, modular libvirt daemons |
 | Debian 13 and newer, Ubuntu 24.04 and newer | Supported | `apt-get`, AppArmor, `libvirtd`. Ubuntu 24.04 ships ansible-core 2.16, which works. Ubuntu 25.10+ defaults to sudo-rs; the playbooks then escalate with classic `sudo.ws` automatically |
 | openSUSE Tumbleweed / Leap 16, SLES | Supported | `zypper`, modular libvirt daemons. Needs the full `ansible` package (`community.general`) |
 | Arch Linux | Supported | `pacman`, modular libvirt daemons. Needs the full `ansible` package; `bootstrap.sh` installs with `pacman -Syu`, which also upgrades the system |
@@ -72,7 +72,7 @@ Options: `-y` installs missing packages without asking; `--no-secrets` and `--no
 
 **Podman mode needs Podman 4.4 or newer** (Quadlet). The deploy checks this and stops with a clear message on older releases such as Debian 12 (Podman 4.3); use a newer release or `deployment_mode=kvm` there.
 
-**What has been tested on the newer platforms:** in fresh containers of Debian 13, Ubuntu 24.04, openSUSE Tumbleweed and Arch, `bootstrap.sh` installed the dependencies, and the deploy detected the platform, installed Podman and every KVM package by its real name, and passed the Podman version check. Debian 12 was refused as intended, and teardown completed. A full deploy (image build, container start, registration and goose verification) has been run on Fedora and on Ubuntu 26.04 in WSL 2, both in Podman mode. Debian, openSUSE and Arch, and KVM mode outside Fedora, are expected to work, since those steps happen inside containers and the RHEL image, but haven't been verified end to end yet.
+**What has been tested on the newer platforms:** in fresh containers of Debian 13, Ubuntu 24.04, openSUSE Tumbleweed and Arch, `bootstrap.sh` installed the dependencies, and the deploy detected the platform, installed Podman and every KVM package by its real name, and passed the Podman version check. Debian 12 was refused as intended, and teardown completed. A full deploy (image build, container start, registration and goose verification) has been run on Fedora and on Ubuntu 26.04 in WSL 2, both in **Podman mode**. **KVM mode hasn't been run end to end on any platform yet**, and neither has a full deploy on Debian, openSUSE or Arch. They're expected to work, since those steps happen inside containers and the RHEL image. [docs/manual-verification.md](docs/manual-verification.md) lists the exact checks that would close these gaps.
 
 The playbooks and `bootstrap.sh` detect the host and stop with a clear message on anything else. Everything host-specific sits in one place, so adding a platform is mostly additive:
 
