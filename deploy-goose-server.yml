@@ -497,6 +497,16 @@
           ansible.builtin.debug:
             msg: "{{ goose_verify_result.stdout_lines }}"
 
+        - name: Fail if the node did not register
+          # goose-verify exits 2 when the node has no Red Hat identity. That's
+          # expected without credentials, but a failure when they were supplied.
+          when: (goose_verify | bool) and (registration_enabled | bool) and goose_verify_result.rc == 2
+          ansible.builtin.fail:
+            msg: >-
+              The node did not register with Red Hat, so goose cannot reach the
+              RHEL command-line assistant backend. See why with:
+              sudo podman exec {{ vm_name }} journalctl -u goose-register -b --no-pager
+
     # -------------------------------------------------------------------- kvm
     - name: KVM deployment
       when: deployment_mode == 'kvm'
@@ -648,6 +658,18 @@
           when: (goose_verify | bool) and goose_verify_result is not skipped
           ansible.builtin.debug:
             msg: "{{ goose_verify_result.stdout_lines }}"
+
+        - name: Fail if the VM did not register
+          # goose-verify exits 2 when the VM has no Red Hat identity. That's
+          # expected without credentials, but a failure when they were supplied.
+          when: >-
+            (goose_verify | bool) and (registration_enabled | bool)
+            and goose_verify_result is not skipped and goose_verify_result.rc == 2
+          ansible.builtin.fail:
+            msg: >-
+              The VM did not register with Red Hat, so goose cannot reach the
+              RHEL command-line assistant backend. See why over SSH with:
+              sudo journalctl -u goose-register -b --no-pager
 
 
     - name: Check how secrets.yml should be passed (for the printed commands)

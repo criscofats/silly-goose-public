@@ -3,7 +3,8 @@
 # or locally from the repository root):  bash tests/ci/templates.sh
 #
 # - Containerfile: goose_mcp_server off (default) adds nothing; on adds
-#   linux-mcp-server and the enable step.
+#   linux-mcp-server and the enable step. The node never uses the build
+#   host's subscription (no subscription-manager container mode).
 # - config.toml: console password line only with admin_password_hash; the
 #   deploy refuses anything that isn't a crypt hash.
 # - files/goose-enable-mcp.sh against a copy of goose-redhat's real config
@@ -43,6 +44,13 @@ check_grep "runs the enable step" "$WORK/Containerfile.on" 'bash /tmp/goose-enab
 check_grep "checks the server binary is installed" "$WORK/Containerfile.on" 'test -x /usr/bin/linux-mcp-server'
 render "$WORK/Containerfile.str" -e goose_mcp_server=false
 check_no_grep "string 'false' from -e keeps it off" "$WORK/Containerfile.str" 'linux-mcp-server'
+
+echo "== Containerfile: node registration works on a RHEL build host"
+check_grep "removes the links to the host's subscription (container mode)" "$WORK/Containerfile.off" '^RUN rm -f /etc/rhsm-host /etc/pki/entitlement-host$'
+check_grep "skips polkit and rpc_pipefs in a container" "$WORK/Containerfile.off" 'ConditionVirtualization=!container'
+LINKS="$(grep -n 'rm -f /etc/rhsm-host' "$WORK/Containerfile.on" | cut -d: -f1)"
+LASTDNF="$(grep -nE 'dnf (install|clean)' "$WORK/Containerfile.on" | tail -n1 | cut -d: -f1)"
+check_cmd "links are removed after the last dnf step (the build still uses the host entitlement)" test "${LINKS:-0}" -gt "${LASTDNF:-999}"
 
 echo "== config.toml (KVM admin user): console password only when a hash is set"
 render_toml() {   # render_toml <dest> [extra -e ...]

@@ -49,4 +49,23 @@ RUN echo '%wheel ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/90-wheel-nopasswd && 
     chmod 0440 /etc/sudoers.d/90-wheel-nopasswd
 {% endif %}
 
+# The node registers itself (goose-register). RHEL images link /etc/rhsm-host and
+# /etc/pki/entitlement-host into /run/secrets, and Podman on a registered RHEL
+# host fills /run/secrets with the HOST's subscription in every container
+# (/usr/share/containers/mounts.conf). subscription-manager then runs in
+# "container mode" and refuses to register the node. Remove the links so the
+# node always uses its own identity. The dnf steps above already ran with the
+# build host's entitlement, so the build is unaffected.
+RUN rm -f /etc/rhsm-host /etc/pki/entitlement-host
+
+# Podman mode runs the node as an unprivileged container, where polkit (needs
+# CAP_SYS_ADMIN) and the NFS rpc_pipefs mount always fail. Skip them in a
+# container so `systemctl --failed` only lists real problems. A KVM VM is
+# unaffected.
+RUN for unit in polkit.service var-lib-nfs-rpc_pipefs.mount; do \
+        mkdir -p "/usr/lib/systemd/system/$unit.d" && \
+        printf '[Unit]\nConditionVirtualization=!container\n' \
+            > "/usr/lib/systemd/system/$unit.d/90-goose-container.conf"; \
+    done
+
 RUN bootc container lint
