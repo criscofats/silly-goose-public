@@ -282,6 +282,11 @@ if [[ "${kernel_rel,,}" == *microsoft* ]]; then
     IS_WSL=1
     [[ "${kernel_rel,,}" == *wsl2* ]] || die "This is WSL 1, which can't run containers or systemd. Convert it to WSL 2 in PowerShell: wsl --set-version <distro> 2   (list with: wsl --list --verbose)"
     ok "Running in WSL 2 (kernel ${kernel_rel})"
+    if [[ "$SCRIPT_DIR" =~ ^/mnt/[a-z]/ ]]; then
+        warn "This copy is on a Windows drive ($SCRIPT_DIR). WSL doesn't apply Linux file"
+        warn "permissions there by default, so secrets.yml's mode 0600 isn't enforced, and access is slower."
+        warn "Cloning inside the distribution avoids both: cd ~ && git clone https://github.com/criscofats/silly-goose-public.git"
+    fi
 fi
 
 # wsl_conf_with_systemd <file>: print the file with "systemd=true" in [boot],
@@ -769,7 +774,9 @@ if [[ -e "$SECRETS_FILE" ]]; then
     [[ $ENCRYPTED -eq 1 ]] && common+=(--ask-vault-pass)
 fi
 cmd=(ansible-playbook deploy-goose-server.yml ${common[@]+"${common[@]}"})
-td=(ansible-playbook teardown-goose-server.yml ${common[@]+"${common[@]}"})
+# teardown uses no credentials: no secrets.yml, no vault password
+td=(ansible-playbook teardown-goose-server.yml)
+[[ "$PLATFORM" != macos ]] && td+=(-K)
 echo "  Deploy with:"
 echo "    cd ${SCRIPT_DIR} && ${cmd[*]}"
 echo "  Tear down with:"

@@ -41,7 +41,7 @@ ANSIBLE_LOG_PATH=/tmp/goose-kvm.log ansible-playbook deploy-goose-server.yml -K 
 - the two OK lines above, from "Report goose backend verification (over SSH)";
 - "Next steps" printing `ssh goose@<ip>`. Logging in there and running `goose` should start a session on `rhel_cla RHEL-command-line-assistant`.
 
-**Clean up:** `ansible-playbook teardown-goose-server.yml -K -e @secrets.yml --ask-vault-pass -e teardown_confirm=yes`. Teardown unregisters the VM over SSH before removing it.
+**Clean up:** `ansible-playbook teardown-goose-server.yml -K -e teardown_confirm=yes`. Teardown needs no credentials, so there's no `secrets.yml` or vault password. Teardown unregisters the VM over SSH before removing it.
 
 ## 2. KVM mode inside WSL 2
 

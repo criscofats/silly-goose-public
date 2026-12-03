@@ -311,7 +311,8 @@
         become_flag: "{{ ' -K' if (goose_become | bool) else '' }}"
         sudo_prefix: "{{ 'sudo ' if (goose_become | bool) else '' }}"
         deploy_cmd: "cd {{ playbook_dir }} && ansible-playbook deploy-goose-server.yml{{ become_flag }}{{ secrets_args }}"
-        teardown_cmd: "cd {{ playbook_dir }} && ansible-playbook teardown-goose-server.yml{{ become_flag }}{{ secrets_args }}"
+        # teardown uses no credentials, so it never needs secrets.yml or the vault password
+        teardown_cmd: "cd {{ playbook_dir }} && ansible-playbook teardown-goose-server.yml{{ become_flag }}"
         builder_line: >-
           KEPT: image-builder identity '{{ rhsm_builder_name }}' in {{ rhsm_builder_dir }}
           (reused by the next deploy; remove with -e teardown_remove_builder=true)
