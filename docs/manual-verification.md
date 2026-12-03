@@ -28,7 +28,7 @@ Every row is one host and mode, or one feature. "Procedure" links to the steps b
 | 9 | Arch Linux in WSL 2 | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ✅ verified 2026-12-02 |
 | 10 | Arch Linux in WSL 2 | KVM (nested virtualization) | [KVM mode](#kvm-mode-on-a-linux-host) | ✅ verified 2026-12-02 |
 | 11 | macOS (Apple Silicon preferred) | Podman | [macOS](#macos-podman-mode) | ⬜ not yet run (no Mac available) |
-| 12 | RHEL 9 or 10 host | Podman and KVM | [Podman mode](#podman-mode-on-a-linux-host), [KVM mode](#kvm-mode-on-a-linux-host) | ⬜ not yet run (same platform settings as Fedora) |
+| 12 | RHEL 9 or 10 host | Podman and KVM | [Podman mode](#podman-mode-on-a-linux-host), [KVM mode](#kvm-mode-on-a-linux-host) | 🟡 Podman, RHEL 10 (2026-12-03): deploy completed, but the node couldn't register (subscription-manager "container mode" from the host's subscription in `/run/secrets`); fixed, re-test pending. KVM not yet run |
 | 13 | Ubuntu 24.04 | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ⬜ not yet run (oldest supported Ubuntu; ships ansible-core 2.16) |
 | 14 | openSUSE Leap 16 or SLES | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ⬜ not yet run (only Tumbleweed so far) |
 | 15 | Ubuntu, bare metal or a VM (not WSL) | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ⬜ not yet run (only in WSL 2 so far) |
