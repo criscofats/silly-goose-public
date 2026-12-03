@@ -15,8 +15,9 @@ OK: RHEL command-line assistant backend answered
 |---|---|---|
 | 1 | KVM mode, full deploy on Fedora | ✅ verified 2026-12-02 (bootc-image-builder disk, virt-install, first-boot registration, goose-verify over SSH) |
 | 2 | KVM mode inside WSL 2 | ✅ verified 2026-12-02 (Ubuntu 26.04.1 in WSL 2, nested virtualization) |
-| 3 | Podman mode on a real Debian, openSUSE or Arch host | 🟡 openSUSE Tumbleweed ✅ verified 2026-12-02 (in WSL 2); Debian and Arch not yet run (CI covers them up to the registry login) |
-| — | KVM mode on openSUSE Tumbleweed (in WSL 2) | ✅ verified 2026-12-02 |
+| 3 | Podman mode on a real Debian, openSUSE or Arch host | ✅ verified 2026-12-02: Debian (Hyper-V VM), openSUSE Tumbleweed (Hyper-V VM and WSL 2), Arch (WSL 2) |
+| — | KVM mode on openSUSE Tumbleweed and Arch (in WSL 2) | ✅ verified 2026-12-02 |
+| — | KVM mode on Debian | not yet run (the Hyper-V test VM had no nested virtualization) |
 | 4 | macOS, Podman mode | not yet run (no Mac available) |
 | 5 | `goose_mcp_server: true`, image build and a goose session using the MCP tools | ✅ verified 2026-12-02 (KVM, Fedora): image built, goose asked approval for an MCP tool, and its answer matched `systemctl --failed` |
 | — | Podman mode, full deploy on Fedora | ✅ verified |
