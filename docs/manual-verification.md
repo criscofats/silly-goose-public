@@ -1,6 +1,6 @@
 # Manual verification checklist
 
-CI (`.github/workflows/ci.yml`) covers everything that can run without Red Hat credentials or special hardware. These checks need one or the other. Each one closes a specific gap. When you complete one, update the platform table in the README and record the result below.
+CI (`.github/workflows/ci.yml`) covers everything that can run without Red Hat credentials or special hardware. These checks need one or the other. Each one closes a specific gap. When you complete one, update its row below and the platform table in the README.
 
 **What every full deploy should end with** (the "Report goose backend verification" task):
 
@@ -11,22 +11,59 @@ OK: RHEL command-line assistant backend answered
 
 ## Status
 
-| # | Check | Status |
-|---|---|---|
-| 1 | KVM mode, full deploy on Fedora | ✅ verified 2026-12-02 (bootc-image-builder disk, virt-install, first-boot registration, goose-verify over SSH) |
-| 2 | KVM mode inside WSL 2 | ✅ verified 2026-12-02 (Ubuntu 26.04.1 in WSL 2, nested virtualization) |
-| 3 | Podman mode on a real Debian, openSUSE or Arch host | ✅ verified 2026-12-02: Debian (Hyper-V VM), openSUSE Tumbleweed (Hyper-V VM and WSL 2), Arch (WSL 2) |
-| — | KVM mode on openSUSE Tumbleweed and Arch (in WSL 2) | ✅ verified 2026-12-02 |
-| — | KVM mode on Debian | ✅ verified 2026-12-03 (Hyper-V VM with nested virtualization) |
-| 4 | macOS, Podman mode | not yet run (no Mac available) |
-| 5 | `goose_mcp_server: true`, image build and a goose session using the MCP tools | ✅ verified 2026-12-02 (KVM, Fedora): image built, goose asked approval for an MCP tool, and its answer matched `systemctl --failed` |
-| — | Podman mode, full deploy on Fedora | ✅ verified |
-| — | Podman mode, full deploy on Ubuntu 26.04 in WSL 2 | ✅ verified 2026-12-02 |
-| — | Serial-console login with `admin_password_hash` (KVM, Fedora) | ✅ verified 2026-12-02 |
+Every row is one host and mode, or one feature. "Procedure" links to the steps below.
+
+### Full deploys
+
+| # | Host | Mode | Procedure | Status |
+|---|---|---|---|---|
+| 1 | Fedora | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ✅ verified |
+| 2 | Fedora | KVM | [KVM mode](#kvm-mode-on-a-linux-host) | ✅ verified 2026-12-02 (bootc-image-builder disk, virt-install, first-boot registration, goose-verify over SSH) |
+| 3 | Ubuntu 26.04 in WSL 2 | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ✅ verified 2026-12-02 |
+| 4 | Ubuntu 26.04.1 in WSL 2 | KVM (nested virtualization) | [KVM mode](#kvm-mode-on-a-linux-host) | ✅ verified 2026-12-02 |
+| 5 | Debian, Hyper-V VM | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ✅ verified 2026-12-02 |
+| 6 | Debian, Hyper-V VM | KVM (nested virtualization) | [KVM mode](#kvm-mode-on-a-linux-host) | ✅ verified 2026-12-03 |
+| 7 | openSUSE Tumbleweed, Hyper-V VM and WSL 2 | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ✅ verified 2026-12-02 |
+| 8 | openSUSE Tumbleweed in WSL 2 | KVM (nested virtualization) | [KVM mode](#kvm-mode-on-a-linux-host) | ✅ verified 2026-12-02 |
+| 9 | Arch Linux in WSL 2 | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ✅ verified 2026-12-02 |
+| 10 | Arch Linux in WSL 2 | KVM (nested virtualization) | [KVM mode](#kvm-mode-on-a-linux-host) | ✅ verified 2026-12-02 |
+| 11 | macOS (Apple Silicon preferred) | Podman | [macOS](#macos-podman-mode) | ⬜ not yet run (no Mac available) |
+| 12 | RHEL 9 or 10 host | Podman and KVM | [Podman mode](#podman-mode-on-a-linux-host), [KVM mode](#kvm-mode-on-a-linux-host) | ⬜ not yet run (same platform settings as Fedora) |
+| 13 | Ubuntu 24.04 | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ⬜ not yet run (oldest supported Ubuntu; ships ansible-core 2.16) |
+| 14 | openSUSE Leap 16 or SLES | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ⬜ not yet run (only Tumbleweed so far) |
+| 15 | Ubuntu, bare metal or a VM (not WSL) | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ⬜ not yet run (only in WSL 2 so far) |
+
+### Features
+
+| # | Check | Procedure | Status |
+|---|---|---|---|
+| 16 | `goose_mcp_server: true`: image build and a goose session using the MCP tools | [MCP server](#mcp-server-for-rhel-goose_mcp_server-true) | ✅ verified 2026-12-02 (KVM, Fedora): goose asked approval for an MCP tool, and its answer matched `systemctl --failed` |
+| 17 | Serial-console login with `admin_password_hash` | [Serial console](#serial-console-login-kvm-mode) | ✅ verified 2026-12-02 (KVM, Fedora) |
+| 18 | Teardown, Podman mode | [Teardown](#teardown) | ⬜ used in practice, not yet checked against the list below |
+| 19 | Teardown, KVM mode | [Teardown](#teardown) | ⬜ used in practice, not yet checked against the list below |
+
+Rows 12 to 15 are optional. CI already runs these hosts in containers up to the registry login. A full deploy would also cover the image build, start, registration and goose verification.
 
 ---
 
-## 1. KVM mode on Fedora (any RHEL-family host with `/dev/kvm`)
+## Podman mode on a Linux host
+
+**Proves:** the distro-specific packages and services work beyond a container, all the way to a running node.
+
+**Needs:** a machine or VM with systemd (or WSL 2 with systemd enabled) running a supported distribution, Podman 4.4 or newer, and your `secrets.yml` (or let `bootstrap.sh` create one).
+
+```bash
+git clone https://github.com/criscofats/silly-goose-public.git && cd silly-goose-public
+./bootstrap.sh            # choose podman; accept the deploy at the end, or run the printed command
+```
+
+**Expect:**
+- the two OK lines above;
+- `sudo podman exec -it goose-admin-node bash -l`, then `goose`, starts a session on `rhel_cla RHEL-command-line-assistant`.
+
+On Arch, `bootstrap.sh` installs with `pacman -Syu`, which also upgrades the system. In WSL 2, clone into the Linux file system (`~`), not `/mnt/c/...`.
+
+## KVM mode on a Linux host
 
 **Proves:** bootc-image-builder produces a bootable qcow2, `virt-install` boots it, first-boot registration works through SMBIOS credentials, and `goose-verify` passes over SSH inside the VM.
 
@@ -38,42 +75,27 @@ ANSIBLE_LOG_PATH=/tmp/goose-kvm.log ansible-playbook deploy-goose-server.yml -K 
   -e @secrets.yml --ask-vault-pass -e deployment_mode=kvm
 ```
 
+(Or re-run `./bootstrap.sh`, answer yes to "Change your settings?" and choose `kvm`.)
+
 **Expect:**
 - the two OK lines above, from "Report goose backend verification (over SSH)";
 - "Next steps" printing `ssh goose@<ip>`. Logging in there and running `goose` should start a session on `rhel_cla RHEL-command-line-assistant`.
 
-**Clean up:** `ansible-playbook teardown-goose-server.yml -K -e teardown_confirm=yes`. Teardown needs no credentials, so there's no `secrets.yml` or vault password. Teardown unregisters the VM over SSH before removing it.
+**Inside a VM or WSL 2 (nested virtualization).** Check that `ls /dev/kvm` exists before deploying.
+- **WSL 2:** needs Windows 11 and a CPU with nested virtualization. Add this to `%UserProfile%\.wslconfig`, run `wsl --shutdown` and reopen the distribution. The VM's IP is reachable from the WSL shell only.
 
-## 2. KVM mode inside WSL 2
+  ```ini
+  [wsl2]
+  nestedVirtualization=true
+  memory=8GB
+  ```
+- **Hyper-V VM:** with the VM off, run this in an elevated PowerShell on the Windows host, then start the VM:
 
-**Proves:** nested virtualization in WSL 2 is enough to run the KVM path on Windows.
+  ```powershell
+  Set-VMProcessor -VMName <vm> -ExposeVirtualizationExtensions $true
+  ```
 
-**Needs:** Windows 11, a CPU with nested virtualization, and in `%UserProfile%\.wslconfig`:
-
-```ini
-[wsl2]
-nestedVirtualization=true
-memory=8GB
-```
-
-Run `wsl --shutdown`, reopen the distribution, and check that `ls /dev/kvm` exists. Then run step 1's deploy command inside WSL.
-
-**Expect:** the same as step 1. The VM's IP is reachable from the WSL shell only.
-
-## 3. Podman mode on a real Debian, openSUSE or Arch host
-
-**Proves:** the distro-specific packages and services work beyond a container, all the way to a running node.
-
-**Needs:** a spare machine, or a VM with systemd, running Debian 13+, openSUSE Tumbleweed/Leap or Arch, plus your `secrets.yml` (or let `bootstrap.sh` create one).
-
-```bash
-git clone https://github.com/criscofats/silly-goose-public.git && cd silly-goose-public
-./bootstrap.sh            # accept the deploy at the end, or run the printed command
-```
-
-**Expect:** the two OK lines. On Arch, `bootstrap.sh` installs with `pacman -Syu`, which also upgrades the system.
-
-## 4. macOS, Podman mode
+## macOS, Podman mode
 
 **Proves:** the Homebrew installs, `podman machine` file sharing and SELinux behaviour on bind mounts, and an aarch64 image build on Apple Silicon. CI can't cover any of these.
 
@@ -92,7 +114,7 @@ ansible-playbook deploy-goose-server.yml -e @secrets.yml --ask-vault-pass   # no
 
 **Most likely to break:** bind mounts from the Mac (the credstore and builder folders). If the container or the builder step fails with permission or SELinux errors, capture the output; `host_bind_relabel` in `vars/host/macos.yml` is the setting to adjust.
 
-## 5. MCP server for RHEL (`goose_mcp_server: true`)
+## MCP server for RHEL (`goose_mcp_server: true`)
 
 **Proves:** the image installs `linux-mcp-server` and enables the extension, and goose can call its tools.
 
@@ -110,8 +132,36 @@ ansible-playbook deploy-goose-server.yml -K -e @secrets.yml --ask-vault-pass -e 
 
 If `goose-verify` prints the NOTE about an older `~/.config/goose/config.yaml`, delete that file and log in again.
 
+## Serial-console login (KVM mode)
+
+**Proves:** `admin_password_hash` reaches the disk image and allows a console login when SSH isn't available.
+
+1. Re-run `./bootstrap.sh`, answer yes to "Replace your credentials?" and set a console password. It's stored only as a SHA-512 crypt hash in `secrets.yml`.
+2. Deploy in KVM mode. The hash is applied when the disk image is rebuilt.
+3. Run `sudo virsh console goose-admin-node`, press Enter, and log in as `goose` with that password. Leave the console with `Ctrl+]`.
+
+**Expect:** a shell prompt on the VM.
+
+## Teardown
+
+**Proves:** teardown unregisters the node from Red Hat before removing it, and leaves nothing behind.
+
+```bash
+ansible-playbook teardown-goose-server.yml -K -e teardown_confirm=yes
+```
+
+No `secrets.yml` or vault password is needed. Run it right after a verified deploy, in each mode.
+
+**Expect:**
+- the run ends with `failed=0`, and its closing checks report nothing left over;
+- **Podman mode:** `sudo podman ps -a` shows no `goose-admin-node` container, and `sudo podman volume ls` shows no `goose-admin-node-*` volumes;
+- **KVM mode:** `sudo virsh list --all` shows no `goose-admin-node` VM, and there's no "could not be unregistered" warning;
+- the system no longer appears in the [Red Hat Hybrid Cloud Console](https://console.redhat.com/insights/inventory) inventory, or shows as unregistered (it can take a few minutes to update).
+
+The image-builder identity is kept unless you add `-e teardown_remove_builder=true`. The run says so at the end.
+
 ---
 
 ## Recording a result
 
-Paste the "Report goose backend verification" output, plus anything unexpected, into an issue or PR. Then update the table above and the README's platform table. A run that reaches both OK lines counts as verified for that platform and mode.
+Paste the "Report goose backend verification" output, plus anything unexpected, into an issue or PR. Then update the status tables above and the README's platform table. A run that reaches both OK lines counts as verified for that platform and mode.
