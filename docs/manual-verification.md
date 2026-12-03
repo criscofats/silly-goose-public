@@ -29,9 +29,9 @@ Every row is one host and mode, or one feature. "Procedure" links to the steps b
 | 10 | Arch Linux in WSL 2 | KVM (nested virtualization) | [KVM mode](#kvm-mode-on-a-linux-host) | ✅ verified 2026-12-02 |
 | 11 | macOS (Apple Silicon preferred) | Podman | [macOS](#macos-podman-mode) | ⬜ not yet run (no Mac available) |
 | 12 | RHEL 10 host | Podman and KVM | [Podman mode](#podman-mode-on-a-linux-host), [KVM mode](#kvm-mode-on-a-linux-host) | ✅ verified 2026-12-03, both modes (after the fix for subscription-manager "container mode" on RHEL hosts). RHEL 9 not run |
-| 13 | Ubuntu 24.04 | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ⬜ not yet run (oldest supported Ubuntu; ships ansible-core 2.16) |
-| 14 | openSUSE Leap 16 or SLES | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ⬜ not yet run (only Tumbleweed so far) |
-| 15 | Ubuntu, bare metal or a VM (not WSL) | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ⬜ not yet run (only in WSL 2 so far) |
+| 13 | Ubuntu 24.04 | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ✅ verified 2026-12-03 (oldest supported Ubuntu; ansible-core 2.16) |
+| 14 | openSUSE Leap 16 and SLES | Podman and KVM | [Podman mode](#podman-mode-on-a-linux-host), [KVM mode](#kvm-mode-on-a-linux-host) | ✅ verified 2026-12-03, both modes on both distributions |
+| 15 | Ubuntu, bare metal or a VM (not WSL) | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ✅ verified 2026-12-03 |
 
 ### Features
 
@@ -42,7 +42,7 @@ Every row is one host and mode, or one feature. "Procedure" links to the steps b
 | 18 | Teardown, Podman mode | [Teardown](#teardown) | ✅ verified 2026-12-03 (RHEL 10): node removed and gone from the Hybrid Cloud Console inventory |
 | 19 | Teardown, KVM mode | [Teardown](#teardown) | ✅ verified 2026-12-03 (RHEL 10): VM removed and gone from the Hybrid Cloud Console inventory |
 
-Rows 12 to 15 are optional. CI already runs these hosts in containers up to the registry login. A full deploy would also cover the image build, start, registration and goose verification.
+Rows 12 to 15 were optional, since CI already runs these hosts in containers up to the registry login. All four have now had a full deploy as well.
 
 ---
 
