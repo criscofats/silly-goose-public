@@ -39,8 +39,8 @@ Every row is one host and mode, or one feature. "Procedure" links to the steps b
 |---|---|---|---|
 | 16 | `goose_mcp_server: true`: image build and a goose session using the MCP tools | [MCP server](#mcp-server-for-rhel-goose_mcp_server-true) | ✅ verified 2026-12-02 (KVM, Fedora): goose asked approval for an MCP tool, and its answer matched `systemctl --failed` |
 | 17 | Serial-console login with `admin_password_hash` | [Serial console](#serial-console-login-kvm-mode) | ✅ verified 2026-12-02 (KVM, Fedora) |
-| 18 | Teardown, Podman mode | [Teardown](#teardown) | ⬜ used in practice, not yet checked against the list below |
-| 19 | Teardown, KVM mode | [Teardown](#teardown) | ⬜ used in practice, not yet checked against the list below |
+| 18 | Teardown, Podman mode | [Teardown](#teardown) | ✅ verified 2026-12-03 (RHEL 10): node removed and gone from the Hybrid Cloud Console inventory |
+| 19 | Teardown, KVM mode | [Teardown](#teardown) | ✅ verified 2026-12-03 (RHEL 10): VM removed and gone from the Hybrid Cloud Console inventory |
 
 Rows 12 to 15 are optional. CI already runs these hosts in containers up to the registry login. A full deploy would also cover the image build, start, registration and goose verification.
 
