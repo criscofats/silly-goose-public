@@ -36,6 +36,8 @@ check_cmd "settings.yml: podman mode" grep -qx "deployment_mode: 'podman'" "$SET
 check_cmd "settings.yml: Red Hat account builder" grep -qx 'rhsm_builder_register: true' "$SET"
 check_cmd "settings.yml: MCP server on" grep -qx 'goose_mcp_server: true' "$SET"
 check_cmd "secrets.yml: org ID" grep -qx "insights_org_id: '1234567'" "$SEC"
+check_grep "deploy command passes secrets.yml" "$LOGS/fresh.log" 'ansible-playbook deploy-goose-server\.yml -K -e @secrets\.yml'
+check_grep "teardown command needs no secrets.yml" "$LOGS/fresh.log" 'ansible-playbook teardown-goose-server\.yml -K$'
 SEC1="$(sum "$SEC")"
 
 echo "== 2. change settings only (switch to KVM), keep credentials"

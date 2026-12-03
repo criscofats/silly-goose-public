@@ -67,6 +67,15 @@ else
     check_grep "WSL hint for a missing /dev/kvm" "$LOGS/wsl2-systemd.log" 'nestedVirtualization=true'
 fi
 
+echo "== bootstrap.sh warns when the repository is on a Windows drive (/mnt/c)"
+mkdir -p /mnt/c/Users/tester
+cp -r "$REPO" /mnt/c/Users/tester/repo
+chown -R tester: /mnt/c/Users/tester
+sudo -u tester -H env OSRELEASE_FILE=/tmp/osrel-wsl2 SYSTEMD_DIR=/tmp/fake-systemd \
+    bash -c "cd /mnt/c/Users/tester/repo && ./bootstrap.sh --no-login --no-secrets -y" </dev/null 2>&1 | strip > "$LOGS/wsl-mnt.log"
+check_grep "warns about the Windows drive" "$LOGS/wsl-mnt.log" 'on a Windows drive \(/mnt/c/'
+check_no_grep "no such warning for a copy inside the distribution" "$LOGS/wsl2-systemd.log" 'on a Windows drive'
+
 echo "== playbook WSL messages"
 cd "$REPO" || exit 2
 PB=(ansible-playbook deploy-goose-server.yml -e ansible_become=false -e host_is_wsl=true)

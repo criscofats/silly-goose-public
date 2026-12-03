@@ -671,7 +671,8 @@
              ~ (' --ask-vault-pass' if secrets_head.rc == 0 else '') }}
         become_flag: "{{ ' -K' if (goose_become | bool) else '' }}"
         deploy_cmd: "cd {{ playbook_dir }} && ansible-playbook deploy-goose-server.yml{{ become_flag }}{{ secrets_args }}"
-        teardown_cmd: "cd {{ playbook_dir }} && ansible-playbook teardown-goose-server.yml{{ become_flag }}{{ secrets_args }}"
+        # teardown uses no credentials, so it never needs secrets.yml or the vault password
+        teardown_cmd: "cd {{ playbook_dir }} && ansible-playbook teardown-goose-server.yml{{ become_flag }}"
         vm_ip: "{{ ((vm_addr | default({})).stdout | default('')) | regex_search('(\\d+\\.){3}\\d+') | default('', true) }}"
         mode_arg: "{{ '' if deployment_mode == 'podman' else ' -e deployment_mode=' ~ deployment_mode }}"
         ssh_line: >-

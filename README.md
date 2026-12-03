@@ -96,7 +96,7 @@ Ansible doesn't run natively on Windows, so on Windows everything runs inside a 
    wsl --list --online                # pick a supported distribution, e.g.:
    wsl --install -d Ubuntu-24.04
    ```
-2. **Prepare it from inside the distribution:**
+2. **Prepare it from inside the distribution.** Clone into your Linux home directory (`~`), not under `/mnt/c`. On the Windows drive, WSL doesn't apply Linux file permissions by default, so `secrets.yml`'s mode 0600 isn't enforced, and file access is slower. `bootstrap.sh` warns if you're there.
    ```bash
    git clone https://github.com/criscofats/silly-goose-public.git && cd silly-goose-public
    ./bootstrap.sh
@@ -384,7 +384,7 @@ In Image Mode, the OS is updated by replacing the image, not by running `dnf upd
 
 ## Teardown
 
-`teardown-goose-server.yml` removes everything the deploy creates so you can start again from a clean slate. It cleans up **both** modes no matter what `deployment_mode` is set to, and it's safe to run when nothing, or only part of the deployment, exists.
+`teardown-goose-server.yml` removes everything the deploy creates so you can start again from a clean slate. It cleans up **both** modes no matter what `deployment_mode` is set to, and it's safe to run when nothing, or only part of the deployment, exists. It uses **no credentials**, so it needs neither `secrets.yml` nor the vault password; your `settings.yml` is still loaded automatically.
 
 ```bash
 ansible-playbook teardown-goose-server.yml -K                          # asks for confirmation
