@@ -30,7 +30,7 @@ Every row is one host and mode, or one feature. "Procedure" links to the steps b
 | 11 | macOS (Apple Silicon preferred) | Podman | [macOS](#macos-podman-mode) | ⬜ not yet run (no Mac available) |
 | 12 | RHEL 10 host | Podman and KVM | [Podman mode](#podman-mode-on-a-linux-host), [KVM mode](#kvm-mode-on-a-linux-host) | ✅ verified 2026-12-03, both modes (after the fix for subscription-manager "container mode" on RHEL hosts). RHEL 9 not run |
 | 13 | Ubuntu 24.04 | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ✅ verified 2026-12-03 (oldest supported Ubuntu; ansible-core 2.16) |
-| 14 | openSUSE Leap 16 or SLES | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ✅ verified 2026-12-03 |
+| 14 | openSUSE Leap 16 and SLES | Podman and KVM | [Podman mode](#podman-mode-on-a-linux-host), [KVM mode](#kvm-mode-on-a-linux-host) | ✅ verified 2026-12-03, both modes on both distributions |
 | 15 | Ubuntu, bare metal or a VM (not WSL) | Podman | [Podman mode](#podman-mode-on-a-linux-host) | ✅ verified 2026-12-03 |
 
 ### Features
